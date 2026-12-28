@@ -126,8 +126,8 @@ function cleanSpaces(text) {
 
 function stripHtml(raw) {
   if (!raw) return '';
-  const $ = cheerio.load(`<div>${raw}</div>`);
-  return cleanSpaces($('div').text());
+  const $ = cheerio.load(`<div>${String(raw)}</div>`);
+  return cleanSpaces($('div').text().replace(/\u00A0/g, ' ').replace(/&nbsp;/gi, ' '));
 }
 
 function isBlockedCloudflarePath(url) {
@@ -225,6 +225,7 @@ function isJunkParagraph(p) {
 function hasRealSummary(title, summary) {
   const s = cleanSpaces(summary);
   if (s.length < 24) return false;
+  if (s.includes('\uFFFD')) return false;
   const t = cleanSpaces(title).toLowerCase();
   const sl = s.toLowerCase();
   if (sl === t) return false;
@@ -246,6 +247,7 @@ function cleanTitle(raw, portal) {
   let text = stripHtml(raw);
   const sepPatterns = [
     new RegExp(`\\s*[|\\-–—]\\s*(?:${escapeRegExp(portal.nameEn)}|${escapeRegExp(portal.nameBn)})\\s*$`, 'i'),
+    /\s*[|\-–—]\s*BBC\s+News\s+বাংলা\s*$/i,
     /\s*[|]\s*[^|]{2,40}$/,
   ];
   for (const rx of sepPatterns) {
@@ -347,12 +349,12 @@ function classifyCategory(title, summary, cats, url, forcedCategory) {
   if (/চাকরি|চাকরির|নিয়োগ|পদসংখ্যা|ক্যারিয়ার|কর্মসংস্থান|ভাইভা|শূন্যপদ|নিয়োগ বিজ্ঞপ্তি|জব সার্কুলার|চাকরির খবর|\bjobs?\b|\bcareer\b|\bhiring\b|\bvacancy\b|\brecruitment\b|\bjob circular\b/.test(text)) return 'jobs';
   if (/ক্রিকেট|ফুটবল|সাকিব|লিটন|মিরাজ|বিশ্বকাপ|খেলা|টুর্নামেন্ট|টেস্ট ম্যাচ|ওয়ানডে|টি-টোয়েন্টি|আইপিএল|বিপিএল|\bcricket\b|\bfootball\b|\bsports\b|\bmatch\b/.test(text)) return 'sports';
   if (/প্রযুক্তি|এআই|কৃত্রিম বুদ্ধিমত্তা|স্মার্টফোন|অ্যাপ|ইন্টারনেট|সাইবার|সফটওয়্যার|\btech\b|\bsoftware\b|\bgoogle\b|\bapple\b|\bai\b|\bdigital\b/.test(text)) return 'tech';
-  if (/বিনোদন|সিনেমা|নাটক|অভিনয়|গান|চলচ্চিত্র|ওটিটি|শোবিজ|\bentertainment\b|\bmovie\b|\bfilm\b|\bmusic\b/.test(text)) return 'entertainment';
   if (/শিক্ষা|বিশ্ববিদ্যালয়|পরীক্ষা|এসএসসি|এইচএসসি|বিসিএস|ভর্তি|স্কুল|কলেজ|মাদরাসা|\beducation\b|\buniversity\b|\bexam\b/.test(text)) return 'education';
   if (/অর্থনীতি|ব্যাংক|শেয়ার|ডলার|বাজেট|রপ্তানি|আমদানি|মুদ্রাস্ফীতি|ব্যবসা|পুঁজিবাজার|\beconomy\b|\bbank\b|\bbusiness\b|\binflation\b/.test(text)) return 'economy';
-  if (/নির্বাচন|রাজনীতি|সংসদ|বিএনপি|আওয়ামী|জামায়াত|এনসিপি|মন্ত্রণালয়|দলীয়|\bpolitics\b|\belection\b|\bparliament\b/.test(text)) return 'politics';
+  if (/নির্বাচন|রাজনীতি|সংসদ|বিএনপি|আওয়ামী|আ\.লীগ|জামায়াত|এনসিপি|মন্ত্রণালয়|দলীয়|\bpolitics\b|\belection\b|\bparliament\b/.test(text)) return 'politics';
   if (/আন্তর্জাতিক|যুক্তরাষ্ট্র|চীন|ভারত|রাশিয়া|ইউক্রেন|গাজা|ফিলিস্তিন|ইসরায়েল|ইরান|মধ্যপ্রাচ্য|\bworld\b|\binternational\b|\busa\b/.test(text)) return 'international';
-  if (/স্বাস্থ্য|চিকিৎসা|ডেঙ্গু|হাসপাতাল|খাবার|ভ্রমণ|লাইফস্টাইল|ফ্যাশন|পুষ্টি|\bhealth\b|\blifestyle\b|\btravel\b/.test(text)) return 'lifestyle';
+  if (/বিনোদন|সিনেমা|অভিনয়|অভিনেতা|অভিনেত্রী|ওয়েবফিল্ম|গান|চলচ্চিত্র|ওটিটি|শোবিজ|কনসার্ট|\bentertainment\b|\bmovie\b|\bfilm\b|\bmusic\b/.test(text)) return 'entertainment';
+  if (/স্বাস্থ্য|ডেঙ্গু|রেসিপি|ভ্রমণ|লাইফস্টাইল|ফ্যাশন|পুষ্টি|রূপচর্চা|\bhealth\b|\blifestyle\b|\btravel\b/.test(text)) return 'lifestyle';
   return 'national';
 }
 
@@ -413,15 +415,17 @@ async function fetchHeadMeta(url, timeoutMs = 6000) {
     $('meta[name="twitter:image"]').attr('content') ||
     $('meta[property="og:image:secure_url"]').attr('content') ||
     null;
-  const ogTitle =
+  const rawOgTitle =
     $('meta[property="og:title"]').attr('content') ||
     $('title').first().text() ||
-    null;
-  const ogDesc =
+    '';
+  const rawOgDesc =
     $('meta[property="og:description"]').attr('content') ||
     $('meta[name="description"]').attr('content') ||
     $('meta[name="twitter:description"]').attr('content') ||
-    null;
+    '';
+  const ogTitle = rawOgTitle ? stripHtml(rawOgTitle) : null;
+  const ogDesc = rawOgDesc ? stripHtml(rawOgDesc) : null;
 
   let pubDate =
     $('meta[property="article:published_time"]').attr('content') ||
@@ -619,15 +623,19 @@ async function fetchHtmlCandidates(portal, listUrl, { patternOverride = null, fo
     const title = cleanTitle(rawTitle, portal);
     if (title.length < 12) return;
 
-    const $card = $a.closest('article, .card, .news-item, .story, li, div');
+    const $card = $a.closest('article, .card, .news-item, .story, li');
+    const $imgScope = $card.length ? $card : $a.parent();
     const img =
       extractImgFromEl($a.find('img').first(), full) ||
-      extractImgFromEl($card.find('img').first(), full);
-    const inlineDesc = stripHtml(
-      $card.find('p, .summary, .excerpt, .description, .intro').first().text() || ''
-    );
+      extractImgFromEl($imgScope.find('img').first(), full);
+    const inlineDesc = $card.length && $card.find('a[href]').length <= 3
+      ? stripHtml(
+          $card.find('p, .summary, .excerpt, .description, .intro').first().text() || ''
+        )
+      : '';
     const validInline =
       inlineDesc.length >= 24 &&
+      !inlineDesc.includes('\uFFFD') &&
       !isJunkParagraph(inlineDesc) &&
       inlineDesc.toLowerCase() !== title.toLowerCase()
         ? inlineDesc
@@ -646,6 +654,19 @@ async function fetchHtmlCandidates(portal, listUrl, { patternOverride = null, fo
       forcedCategory,
     });
   });
+
+  // Wipe any snippet repeated across 2+ distinct URLs on the same listing page
+  const snippetCounts = new Map();
+  for (const item of out) {
+    if (item.snippet) {
+      snippetCounts.set(item.snippet, (snippetCounts.get(item.snippet) || 0) + 1);
+    }
+  }
+  for (const item of out) {
+    if (item.snippet && snippetCounts.get(item.snippet) >= 2) {
+      item.snippet = '';
+    }
+  }
 
   return out;
 }
@@ -730,7 +751,7 @@ async function main() {
   const enrichedList = await runWithConcurrency(interleaved.slice(0, 260), 10, async (c) => {
     if (blockedUrls.has(c.url)) return null;
     let { title, rawImageUrl: imageUrl, snippet, publishedAt, hasExplicitDate } = c;
-    let needDesc = !hasRealSummary(title, snippet);
+    let needDesc = !hasRealSummary(title, snippet) || snippet.includes('\uFFFD');
     let needImg = isBadImageUrl(imageUrl);
 
     if (needDesc || needImg || !hasExplicitDate) {
@@ -747,7 +768,7 @@ async function main() {
           title = cleanTitle(meta.ogTitle, c.portal);
         }
         if (needDesc && meta.ogDesc) {
-          const desc = cleanSpaces(meta.ogDesc);
+          const desc = stripHtml(meta.ogDesc);
           if (hasRealSummary(title, desc) && !isJunkParagraph(desc)) {
             snippet = desc;
             needDesc = false;
@@ -836,9 +857,19 @@ async function main() {
     }
   }
 
-  articles.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+  // Final safety net: reject identical summaries reused across unrelated articles
+  const finalSumCounts = new Map();
+  for (const a of articles) {
+    const key = cleanSpaces(a.summary).toLowerCase();
+    finalSumCounts.set(key, (finalSumCounts.get(key) || 0) + 1);
+  }
+  const uniqueArticles = articles.filter((a) => {
+    const key = cleanSpaces(a.summary).toLowerCase();
+    return finalSumCounts.get(key) === 1;
+  });
+  uniqueArticles.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
-  const finalArticles = articles.slice(0, 200);
+  const finalArticles = uniqueArticles.slice(0, 200);
   const portalCounts = {};
   const categoryCounts = {};
   for (const a of finalArticles) {
