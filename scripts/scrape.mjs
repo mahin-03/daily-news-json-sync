@@ -1,0 +1,914 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import * as cheerio from 'cheerio';
+
+const ROOT = process.cwd();
+const DIST_DIR = path.join(ROOT, 'dist');
+const STATE_DIR = path.join(ROOT, 'state');
+const FIRST_SEEN_PATH = path.join(STATE_DIR, 'first_seen.json');
+
+const HEADERS = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'bn-BD,bn;q=0.9,en-US;q=0.8,en;q=0.7',
+  'Cache-Control': 'no-cache',
+};
+
+const CATEGORY_LABELS = {
+  all: 'All',
+  national: 'Bangladesh',
+  jobs: 'Jobs',
+  politics: 'Politics',
+  international: 'World',
+  economy: 'Economy',
+  sports: 'Sports',
+  tech: 'Tech',
+  entertainment: 'Entertainment',
+  education: 'Education',
+  lifestyle: 'Lifestyle',
+  opinion: 'Opinion',
+};
+
+const PORTALS = [
+  { id: 'prothomalo', nameBn: 'প্রথম আলো', nameEn: 'Prothom Alo', domain: 'prothomalo.com', src: 'https://www.prothomalo.com/feed', color: '#D92B2B', shortMark: 'প্রআ' },
+  { id: 'bdnews24', nameBn: 'বিডিনিউজ২৪', nameEn: 'bdnews24.com', domain: 'bangla.bdnews24.com', src: 'https://bangla.bdnews24.com/', color: '#DC2626', shortMark: '২৪' },
+  { id: 'dailystar', nameBn: 'দ্য ডেইলি স্টার', nameEn: 'The Daily Star Bangla', domain: 'bangla.thedailystar.net', src: 'https://bangla.thedailystar.net/', color: '#1E293B', shortMark: 'DS' },
+  { id: 'tbsnews', nameBn: 'দ্য বিজনেস স্ট্যান্ডার্ড', nameEn: 'The Business Standard', domain: 'tbsnews.net', src: 'https://www.tbsnews.net/bangla', color: '#4338CA', shortMark: 'TBS' },
+  { id: 'bhorerkagoj', nameBn: 'ভোরের কাগজ', nameEn: 'Bhorer Kagoj', domain: 'bhorerkagoj.net', src: 'https://www.bhorerkagoj.net/national', color: '#B91C1C', shortMark: 'ভোকা' },
+  { id: 'mzamin', nameBn: 'মানবজমিন', nameEn: 'Manab Zamin', domain: 'mzamin.com', src: 'https://www.mzamin.com/', color: '#991B1B', shortMark: 'মায' },
+  { id: 'ajkerpatrika', nameBn: 'আজকের পত্রিকা', nameEn: 'Ajker Patrika', domain: 'ajkerpatrika.com', src: 'https://www.ajkerpatrika.com/', color: '#1D4ED8', shortMark: 'আপ' },
+  { id: 'channelionline', nameBn: 'চ্যানেল আই অনলাইন', nameEn: 'Channel i Online', domain: 'channelionline.com', src: 'https://www.channelionline.com/feed/', color: '#0E7490', shortMark: 'চ্যাআই' },
+  { id: 'ntvbd', nameBn: 'এনটিভি অনলাইন', nameEn: 'NTV Online', domain: 'ntvbd.com', src: 'https://www.ntvbd.com/', color: '#0284C7', shortMark: 'NTV' },
+  { id: 'rtvonline', nameBn: 'আরটিভি অনলাইন', nameEn: 'RTV Online', domain: 'rtvonline.com', src: 'https://www.rtvonline.com/national', color: '#EA580C', shortMark: 'RTV' },
+  { id: 'ekusheytv', nameBn: 'একুশে টেলিভিশন', nameEn: 'Ekushey TV', domain: 'ekushey-tv.com', src: 'https://www.ekushey-tv.com/', color: '#BE123C', shortMark: 'ETV' },
+  { id: 'sarabangla', nameBn: 'সারাবাংলা', nameEn: 'Sarabangla', domain: 'sarabangla.net', src: 'https://sarabangla.net/wp-json/wp/v2/posts?per_page=10&_embed', color: '#0F766E', shortMark: 'সাবা' },
+  { id: 'unb', nameBn: 'ইউএনবি বাংলা', nameEn: 'UNB Bangla', domain: 'unb.com.bd', src: 'https://unb.com.bd/bangla', color: '#166534', shortMark: 'UNB' },
+  { id: 'thedailycampus', nameBn: 'দ্য ডেইলি ক্যাম্পাস', nameEn: 'The Daily Campus', domain: 'thedailycampus.com', src: 'https://thedailycampus.com/', color: '#7C3AED', shortMark: 'TDC' },
+  { id: 'bbc_bangla', nameBn: 'বিবিসি বাংলা', nameEn: 'BBC Bangla', domain: 'bbc.com/bengali', src: 'https://feeds.bbci.co.uk/bengali/rss.xml', color: '#B91C1C', shortMark: 'BBC' },
+  { id: 'dw_bangla', nameBn: 'ডয়চে ভেলে বাংলা', nameEn: 'DW Bangla', domain: 'dw.com/bn', src: 'https://rss.dw.com/xml/rss-ben-all', color: '#0369A1', shortMark: 'DW' },
+];
+
+const PORTAL_BY_ID = Object.fromEntries(PORTALS.map((p) => [p.id, p]));
+
+const HTML_LINK_PATTERNS = {
+  bdnews24: /^\/[a-z-]+\/[a-z0-9]{8,}$|^https:\/\/bangla\.bdnews24\.com\/[a-z-]+\/[a-z0-9]{8,}$/i,
+  dailystar: /\/news\/[a-z0-9-]+\/news-\d+|\/[a-z0-9-]+\/news\/[a-z0-9-]+-\d+$/i,
+  tbsnews: /\/bangla\/.*news-details-\d+/i,
+  bhorerkagoj: /\/[a-z-]+\/\d{5,}$/i,
+  mzamin: /\/article\/\d+/i,
+  ajkerpatrika: /\/[a-z-]+\/aj[a-z0-9]{8,}$/i,
+  rtvonline: /\/[a-z-]+(?:\/[a-z-]+)?\/\d{5,}$/i,
+  ekusheytv: /\/\d{6,}$/i,
+  unb: /\/category\/.+\/\d{4,}$/i,
+  thedailycampus: /\/[a-z-]+\/\d{5,}$/i,
+  ntvbd: /\/[a-z-]+\/news-\d+/i,
+  sarabangla: /\/post\/[^/?#]+\/?$/i,
+};
+
+const SECTION_CONFIGS = [
+  // Jobs (5)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/chakri', category: 'jobs', pattern: /\/chakri\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 10 },
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/career', category: 'jobs', pattern: null, limit: 8 },
+  { portalId: 'bhorerkagoj', url: 'https://www.bhorerkagoj.net/career', category: 'jobs', pattern: null, limit: 8 },
+  { portalId: 'rtvonline', url: 'https://www.rtvonline.com/jobs', category: 'jobs', pattern: null, limit: 8 },
+  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/career', category: 'jobs', pattern: null, limit: 8 },
+  // Tech (3)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/technology', category: 'tech', pattern: /\/technology\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/tech-startup', category: 'tech', pattern: null, limit: 6 },
+  { portalId: 'sarabangla', url: 'https://sarabangla.net/category/tech/', category: 'tech', pattern: null, limit: 6 },
+  // Sports (3)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/sports', category: 'sports', pattern: /\/sports\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/sports', category: 'sports', pattern: null, limit: 6 },
+  { portalId: 'rtvonline', url: 'https://www.rtvonline.com/sports', category: 'sports', pattern: null, limit: 6 },
+  // Entertainment (3)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/entertainment', category: 'entertainment', pattern: /\/entertainment\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/entertainment', category: 'entertainment', pattern: null, limit: 6 },
+  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/entertainment', category: 'entertainment', pattern: null, limit: 6 },
+  // Education (2)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/education', category: 'education', pattern: /\/education\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/education', category: 'education', pattern: null, limit: 6 },
+  // Opinion (2)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/opinion', category: 'opinion', pattern: /\/opinion\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/opinion', category: 'opinion', pattern: null, limit: 6 },
+];
+
+const INDEX_WORDS = new Set([
+  'index', 'index.html', 'index.htm', 'index.php', 'home',
+  'bangla', 'bn', 'en', 'english', 'online', 'latest', 'all', 'news',
+  'national', 'bangladesh', 'international', 'world', 'politics',
+  'economy', 'business', 'sports', 'cricket', 'football',
+  'entertainment', 'tech', 'technology', 'opinion', 'editorial',
+  'lifestyle', 'health', 'education', 'career', 'jobs', 'chakri',
+  'religion', 'islam', 'special', 'archive', 'today', 'edition',
+  'category', 'section', 'topic', 'tag',
+]);
+
+const blockedUrls = new Set();
+
+function getDhakaDateKey(date = new Date()) {
+  const dhakaMs = date.getTime() + 6 * 3600 * 1000;
+  return new Date(dhakaMs).toISOString().slice(0, 10);
+}
+
+function normalizeBn(text) {
+  return String(text || '')
+    .replace(/\u09DF/g, '\u09AF\u09BC')
+    .replace(/\u09DC/g, '\u09A1\u09BC')
+    .replace(/\u09DD/g, '\u09A2\u09BC')
+    .replace(/\u200B|\u200C|\u200D|\uFEFF/g, '');
+}
+
+function cleanSpaces(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim();
+}
+
+function stripHtml(raw) {
+  if (!raw) return '';
+  const $ = cheerio.load(`<div>${raw}</div>`);
+  return cleanSpaces($('div').text());
+}
+
+function isBlockedCloudflarePath(url) {
+  const l = String(url || '').toLowerCase();
+  return l.includes('/cdn-cgi/') || l.includes('email-protection') || l.includes('[email protected]');
+}
+
+function isCloudflareBlockPage(body) {
+  if (!body) return false;
+  return (
+    body.includes('Just a moment') ||
+    body.includes('cf-browser-verification') ||
+    body.includes('__cf_chl_opt') ||
+    body.includes('Enable JavaScript and cookies to continue') ||
+    body.includes('You are unable to access this email address') ||
+    (body.includes('Email Protection') && (body.includes('Cloudflare') || body.includes('cdn-cgi')))
+  );
+}
+
+function isSafeUrl(raw) {
+  try {
+    const u = new URL(raw);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && Boolean(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function normalizeUrl(raw, baseUrl) {
+  if (!raw) return null;
+  const t = String(raw).trim();
+  if (!t || t.startsWith('data:') || t.startsWith('javascript:')) return null;
+  try {
+    const resolved = new URL(t, baseUrl).toString();
+    if (!isSafeUrl(resolved) || isBlockedCloudflarePath(resolved)) return null;
+    return resolved;
+  } catch {
+    return null;
+  }
+}
+
+function isIndexOrHomepageUrl(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    const segs = u.pathname
+      .split('/')
+      .map((s) => s.toLowerCase().trim())
+      .filter(Boolean);
+    if (segs.length === 0) return true;
+    if (segs.length === 1 && INDEX_WORDS.has(segs[0])) return true;
+    if (segs.length === 2 && INDEX_WORDS.has(segs[0]) && INDEX_WORDS.has(segs[1])) return true;
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+function isMediaUrl(url) {
+  return /\/(video|videos|video-gallery|photo|photos|photo-gallery|fun|av)\//i.test(url);
+}
+
+function isBadImageUrl(url) {
+  if (!url) return true;
+  const l = url.toLowerCase();
+  if (!l.startsWith('http://') && !l.startsWith('https://')) return true;
+  if (l.endsWith('.svg') || l.includes('.svg?')) return true;
+  return (
+    l.includes('logo') ||
+    l.includes('favicon') ||
+    l.includes('default-img') ||
+    l.includes('placeholder') ||
+    l.includes('avatar') ||
+    l.includes('spacer.')
+  );
+}
+
+function isJunkParagraph(p) {
+  const t = cleanSpaces(p);
+  if (t.length < 24) return true;
+  const l = t.toLowerCase();
+  return (
+    l.includes('tap to read full story') ||
+    l.includes('all rights reserved') ||
+    l.includes('copyright ©') ||
+    l.includes('সর্বস্বত্ব সংরক্ষিত') ||
+    l.includes('গুগল নিউজে আমাদের ফলো') ||
+    l.includes('follow us on') ||
+    l.includes('subscribe to') ||
+    l.includes('enable javascript') ||
+    l.includes('email protection') ||
+    l.includes('cloudflare')
+  );
+}
+
+function hasRealSummary(title, summary) {
+  const s = cleanSpaces(summary);
+  if (s.length < 24) return false;
+  const t = cleanSpaces(title).toLowerCase();
+  const sl = s.toLowerCase();
+  if (sl === t) return false;
+  if (sl.includes('tap to read full story')) return false;
+  return true;
+}
+
+function makeSummary(lead, title, maxLen = 220) {
+  const cleanLead = cleanSpaces(lead);
+  const normTitle = cleanSpaces(title).toLowerCase();
+  if (cleanLead.length < 24 || cleanLead.toLowerCase() === normTitle) return '';
+  if (cleanLead.length <= maxLen) return cleanLead;
+  const cut = cleanLead.slice(0, maxLen);
+  const lastSpace = cut.lastIndexOf(' ');
+  return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trim()}...`;
+}
+
+function cleanTitle(raw, portal) {
+  let text = stripHtml(raw);
+  const sepPatterns = [
+    new RegExp(`\\s*[|\\-–—]\\s*(?:${escapeRegExp(portal.nameEn)}|${escapeRegExp(portal.nameBn)})\\s*$`, 'i'),
+    /\s*[|]\s*[^|]{2,40}$/,
+  ];
+  for (const rx of sepPatterns) {
+    const next = text.replace(rx, '').trim();
+    if (next.length >= 10) text = next;
+  }
+  return cleanSpaces(text);
+}
+
+function escapeRegExp(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parseFlexibleDate(raw) {
+  if (!raw) return null;
+  const s = String(raw).trim();
+  if (!s) return null;
+  const d = new Date(s);
+  if (!Number.isNaN(d.getTime())) return d;
+  return null;
+}
+
+function clampIsoDate(raw) {
+  const d = parseFlexibleDate(raw);
+  if (!d) return new Date().toISOString();
+  const now = Date.now();
+  if (d.getTime() > now + 5 * 60 * 1000) return new Date(now).toISOString();
+  return d.toISOString();
+}
+
+function isRecentEnoughForFeed(iso) {
+  const d = parseFlexibleDate(iso);
+  if (!d) return false;
+  const todayDhaka = getDhakaDateKey();
+  const itemDhaka = getDhakaDateKey(d);
+  if (itemDhaka === todayDhaka) return true;
+  const ageHours = (Date.now() - d.getTime()) / (3600 * 1000);
+  return ageHours >= -1 && ageHours <= 30;
+}
+
+function categoryFromUrlOrCats(url, cats = []) {
+  const u = String(url || '').toLowerCase();
+  const c = normalizeBn(cats.join(' ')).toLowerCase();
+  const hasSeg = (seg) => u.includes(`/${seg}/`) || u.endsWith(`/${seg}`) || u.includes(`/${seg}-`);
+
+  if (hasSeg('chakri') || hasSeg('career') || hasSeg('jobs') || hasSeg('job') ||
+      c.includes('চাকরি') || c.includes('ক্যারিয়ার') || /\b(jobs?|career|recruitment|vacancy)\b/.test(c)) {
+    return 'jobs';
+  }
+  if (hasSeg('opinion') || hasSeg('editorial') || hasSeg('column') || hasSeg('motamot') ||
+      c.includes('মতামত') || c.includes('সম্পাদকীয়') || c.includes('কলাম') || c.includes('opinion') || c.includes('editorial')) {
+    return 'opinion';
+  }
+  if (hasSeg('sports') || hasSeg('sport') || hasSeg('khela') || hasSeg('cricket') || hasSeg('football') ||
+      c.includes('খেলা') || c.includes('ক্রিকেট') || c.includes('ফুটবল') || c.includes('sports')) {
+    return 'sports';
+  }
+  if (hasSeg('tech') || hasSeg('technology') || hasSeg('tech-startup') || hasSeg('ict') ||
+      c.includes('প্রযুক্তি') || c.includes('তথ্যপ্রযুক্তি') || c.includes('tech')) {
+    return 'tech';
+  }
+  if (hasSeg('entertainment') || hasSeg('binodon') || hasSeg('culture') || hasSeg('glitz') ||
+      c.includes('বিনোদন') || c.includes('entertainment')) {
+    return 'entertainment';
+  }
+  if (hasSeg('education') || hasSeg('shikkha') || hasSeg('campus') ||
+      c.includes('শিক্ষা') || c.includes('ক্যাম্পাস') || c.includes('education')) {
+    return 'education';
+  }
+  if (hasSeg('economy') || hasSeg('business') || hasSeg('banking') || hasSeg('money') || hasSeg('trade') ||
+      c.includes('অর্থনীতি') || c.includes('ব্যবসা') || c.includes('বাণিজ্য') || c.includes('economy') || c.includes('business')) {
+    return 'economy';
+  }
+  if (hasSeg('politics') || hasSeg('rajniti') || c.includes('রাজনীতি') || c.includes('politics')) {
+    return 'politics';
+  }
+  if (hasSeg('world') || hasSeg('international') || hasSeg('global') || hasSeg('bidesh') ||
+      c.includes('আন্তর্জাতিক') || c.includes('বিশ্ব') || c.includes('international') || c.includes('world')) {
+    return 'international';
+  }
+  if (hasSeg('lifestyle') || hasSeg('health') || hasSeg('living') || hasSeg('food') || hasSeg('travel') ||
+      c.includes('লাইফস্টাইল') || c.includes('স্বাস্থ্য') || c.includes('ভ্রমণ') || c.includes('lifestyle') || c.includes('health')) {
+    return 'lifestyle';
+  }
+  if (hasSeg('bangladesh') || hasSeg('national') || hasSeg('country') || hasSeg('desh') || hasSeg('saradesh') ||
+      c.includes('বাংলাদেশ') || c.includes('জাতীয়') || c.includes('সারাদেশ')) {
+    return 'national';
+  }
+  return null;
+}
+
+function classifyCategory(title, summary, cats, url, forcedCategory) {
+  if (forcedCategory && CATEGORY_LABELS[forcedCategory]) return forcedCategory;
+  const fromPath = categoryFromUrlOrCats(url, cats);
+  if (fromPath) return fromPath;
+  const text = normalizeBn(`${title} ${summary}`).toLowerCase();
+
+  if (/মতামত|সম্পাদকীয়|কলাম|বিশ্লেষণ|প্রবন্ধ|\bopinion\b|\beditorial\b|\bcolumn\b/.test(text)) return 'opinion';
+  if (/চাকরি|চাকরির|নিয়োগ|পদসংখ্যা|ক্যারিয়ার|কর্মসংস্থান|ভাইভা|শূন্যপদ|নিয়োগ বিজ্ঞপ্তি|জব সার্কুলার|চাকরির খবর|\bjobs?\b|\bcareer\b|\bhiring\b|\bvacancy\b|\brecruitment\b|\bjob circular\b/.test(text)) return 'jobs';
+  if (/ক্রিকেট|ফুটবল|সাকিব|লিটন|মিরাজ|বিশ্বকাপ|খেলা|টুর্নামেন্ট|টেস্ট ম্যাচ|ওয়ানডে|টি-টোয়েন্টি|আইপিএল|বিপিএল|\bcricket\b|\bfootball\b|\bsports\b|\bmatch\b/.test(text)) return 'sports';
+  if (/প্রযুক্তি|এআই|কৃত্রিম বুদ্ধিমত্তা|স্মার্টফোন|অ্যাপ|ইন্টারনেট|সাইবার|সফটওয়্যার|\btech\b|\bsoftware\b|\bgoogle\b|\bapple\b|\bai\b|\bdigital\b/.test(text)) return 'tech';
+  if (/বিনোদন|সিনেমা|নাটক|অভিনয়|গান|চলচ্চিত্র|ওটিটি|শোবিজ|\bentertainment\b|\bmovie\b|\bfilm\b|\bmusic\b/.test(text)) return 'entertainment';
+  if (/শিক্ষা|বিশ্ববিদ্যালয়|পরীক্ষা|এসএসসি|এইচএসসি|বিসিএস|ভর্তি|স্কুল|কলেজ|মাদরাসা|\beducation\b|\buniversity\b|\bexam\b/.test(text)) return 'education';
+  if (/অর্থনীতি|ব্যাংক|শেয়ার|ডলার|বাজেট|রপ্তানি|আমদানি|মুদ্রাস্ফীতি|ব্যবসা|পুঁজিবাজার|\beconomy\b|\bbank\b|\bbusiness\b|\binflation\b/.test(text)) return 'economy';
+  if (/নির্বাচন|রাজনীতি|সংসদ|বিএনপি|আওয়ামী|জামায়াত|এনসিপি|মন্ত্রণালয়|দলীয়|\bpolitics\b|\belection\b|\bparliament\b/.test(text)) return 'politics';
+  if (/আন্তর্জাতিক|যুক্তরাষ্ট্র|চীন|ভারত|রাশিয়া|ইউক্রেন|গাজা|ফিলিস্তিন|ইসরায়েল|ইরান|মধ্যপ্রাচ্য|\bworld\b|\binternational\b|\busa\b/.test(text)) return 'international';
+  if (/স্বাস্থ্য|চিকিৎসা|ডেঙ্গু|হাসপাতাল|খাবার|ভ্রমণ|লাইফস্টাইল|ফ্যাশন|পুষ্টি|\bhealth\b|\blifestyle\b|\btravel\b/.test(text)) return 'lifestyle';
+  return 'national';
+}
+
+function normalizeTitleTokens(title) {
+  const stop = new Set(['ও', 'এবং', 'করে', 'করা', 'হবে', 'হয়ে', 'থেকে', 'নিয়ে', 'জন্য', 'দিয়ে', 'এক', 'এই', 'সেই', 'তাঁর', 'তার', 'আর', 'বলে', 'জানিয়েছে', 'the', 'and', 'for', 'with', 'from', 'that', 'this']);
+  return new Set(
+    normalizeBn(title)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !stop.has(w))
+  );
+}
+
+function isDuplicateTitle(a, b) {
+  if (!a.size || !b.size) return false;
+  let inter = 0;
+  for (const w of a) if (b.has(w)) inter++;
+  const union = a.size + b.size - inter;
+  if (union === 0) return false;
+  return inter / union >= 0.62;
+}
+
+function stableId(portalId, url) {
+  return `${portalId}_${crypto.createHash('sha1').update(url).digest('hex').slice(0, 12)}`;
+}
+
+async function fetchText(url, timeoutMs = 8000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { headers: HEADERS, signal: ctrl.signal, redirect: 'follow' });
+    if (res.status === 403 || res.status === 429 || res.status === 503) {
+      blockedUrls.add(url);
+      return null;
+    }
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (isCloudflareBlockPage(text)) {
+      blockedUrls.add(url);
+      return null;
+    }
+    blockedUrls.delete(url);
+    return text;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchHeadMeta(url, timeoutMs = 6000) {
+  const html = await fetchText(url, timeoutMs);
+  if (!html) return { meta: null, html: null };
+  const $ = cheerio.load(html);
+  const ogImg =
+    $('meta[property="og:image"]').attr('content') ||
+    $('meta[name="twitter:image"]').attr('content') ||
+    $('meta[property="og:image:secure_url"]').attr('content') ||
+    null;
+  const ogTitle =
+    $('meta[property="og:title"]').attr('content') ||
+    $('title').first().text() ||
+    null;
+  const ogDesc =
+    $('meta[property="og:description"]').attr('content') ||
+    $('meta[name="description"]').attr('content') ||
+    $('meta[name="twitter:description"]').attr('content') ||
+    null;
+
+  let pubDate =
+    $('meta[property="article:published_time"]').attr('content') ||
+    $('meta[name="publish-date"]').attr('content') ||
+    $('meta[name="pubdate"]').attr('content') ||
+    $('meta[itemprop="datePublished"]').attr('content') ||
+    $('time[datetime]').first().attr('datetime') ||
+    null;
+
+  if (!pubDate) {
+    $('script[type="application/ld+json"]').each((_, el) => {
+      if (pubDate) return;
+      const raw = $(el).text() || '';
+      const m = raw.match(/"datePublished"\s*:\s*"([^"]+)"/);
+      if (m && m[1]) pubDate = m[1];
+    });
+  }
+
+  return {
+    meta: { ogImg, ogTitle, ogDesc, pubDate },
+    html,
+  };
+}
+
+function extractFirstValidParagraph(html, title) {
+  if (!html) return '';
+  const $ = cheerio.load(html);
+  $('script, style, nav, header, footer, aside, form, noscript').remove();
+  const normTitle = cleanSpaces(title).toLowerCase();
+  let best = '';
+  const selectors = ['article p', '[itemprop="articleBody"] p', '.story-element-text p', '.details-text p', '.news-details p', '.content p', 'p'];
+  for (const sel of selectors) {
+    $(sel).each((_, el) => {
+      if (best) return;
+      const p = cleanSpaces($(el).text());
+      if (p.length >= 40 && !isJunkParagraph(p) && p.toLowerCase() !== normTitle) {
+        best = p;
+      }
+    });
+    if (best) break;
+  }
+  return best;
+}
+
+function extractImgFromEl($el, baseUrl) {
+  if (!$el || !$el.length) return null;
+  const cands = [
+    $el.attr('data-src'),
+    $el.attr('data-original'),
+    $el.attr('data-lazy-src'),
+    $el.attr('src'),
+  ];
+  for (const rawSet of [$el.attr('data-srcset'), $el.attr('srcset')]) {
+    if (rawSet && rawSet.trim()) {
+      cands.push(rawSet.split(',')[0].trim().split(/\s+/)[0]);
+    }
+  }
+  for (const raw of cands) {
+    const norm = normalizeUrl(raw, baseUrl);
+    if (norm && !isBadImageUrl(norm)) return norm;
+  }
+  return null;
+}
+
+async function runWithConcurrency(items, maxConcurrent, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (true) {
+      const idx = next++;
+      if (idx >= items.length) break;
+      results[idx] = await fn(items[idx]);
+    }
+  }
+  const n = Math.min(items.length, maxConcurrent);
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return results;
+}
+
+async function fetchWordPressCandidates(portal, url) {
+  const txt = await fetchText(url, 8000);
+  if (!txt) return [];
+  try {
+    const posts = JSON.parse(txt);
+    if (!Array.isArray(posts)) return [];
+    const out = [];
+    for (const post of posts.slice(0, 14)) {
+      const link = normalizeUrl(post.link, url);
+      if (!link || isMediaUrl(link)) continue;
+      const title = cleanTitle(post.title?.rendered || '', portal);
+      if (title.length < 8) continue;
+      const excerpt = stripHtml(post.excerpt?.rendered || '');
+      const contentLead = extractFirstValidParagraph(post.content?.rendered || '', title);
+      const img = normalizeUrl(
+        post._embedded?.['wp:featuredmedia']?.[0]?.source_url || null,
+        link
+      );
+      const pubRaw = post.date_gmt ? `${post.date_gmt}Z` : post.date;
+      const parsedPub = parseFlexibleDate(pubRaw);
+      out.push({
+        portal,
+        title,
+        url: link,
+        rawImageUrl: isBadImageUrl(img) ? null : img,
+        snippet: excerpt.length >= 24 ? excerpt : contentLead,
+        publishedAt: parsedPub ? clampIsoDate(parsedPub.toISOString()) : new Date().toISOString(),
+        hasExplicitDate: Boolean(parsedPub),
+        cats: (post._embedded?.['wp:term']?.[0] || []).map((t) => t?.name || '').filter(Boolean),
+        forcedCategory: null,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchRssCandidates(portal, rssUrl) {
+  const xmlText = await fetchText(rssUrl, 8000);
+  if (!xmlText || !xmlText.includes('<')) return [];
+  try {
+    const $ = cheerio.load(xmlText, { xmlMode: true });
+    const out = [];
+    const items = $('item').toArray();
+    for (const el of items.slice(0, 16)) {
+      const $it = $(el);
+      const link = normalizeUrl($it.find('link').first().text().trim(), rssUrl);
+      if (!link || isMediaUrl(link)) continue;
+      const title = cleanTitle($it.find('title').first().text(), portal);
+      if (title.length < 8) continue;
+      const encoded = $it.find('content\\:encoded, encoded').first().text() || '';
+      const desc = $it.find('description').first().text() || '';
+      const rawContent = encoded || desc;
+      const snippet = stripHtml(desc || encoded);
+      const enclosure = $it.find('enclosure').attr('url');
+      const mediaThumb =
+        $it.find('media\\:thumbnail, thumbnail').attr('url') ||
+        $it.find('media\\:content, content').attr('url');
+      let img = normalizeUrl(enclosure || mediaThumb, link);
+      if (isBadImageUrl(img) && rawContent) {
+        const $c = cheerio.load(rawContent);
+        img = extractImgFromEl($c('img').first(), link);
+      }
+      const pubRaw =
+        $it.find('pubDate').first().text().trim() ||
+        $it.find('dc\\:date, date').first().text().trim();
+      const parsedPub = parseFlexibleDate(pubRaw);
+      const cats = $it
+        .find('category')
+        .toArray()
+        .map((c) => $(c).text().trim())
+        .filter(Boolean);
+      out.push({
+        portal,
+        title,
+        url: link,
+        rawImageUrl: isBadImageUrl(img) ? null : img,
+        snippet: snippet.length >= 24 ? snippet : '',
+        publishedAt: parsedPub ? clampIsoDate(parsedPub.toISOString()) : new Date().toISOString(),
+        hasExplicitDate: Boolean(parsedPub),
+        cats,
+        forcedCategory: null,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchHtmlCandidates(portal, listUrl, { patternOverride = null, forcedCategory = null, limit = 12 } = {}) {
+  const html = await fetchText(listUrl, 8500);
+  if (!html) return [];
+  const pattern = patternOverride || HTML_LINK_PATTERNS[portal.id];
+  if (!pattern) return [];
+  const $ = cheerio.load(html);
+  const seen = new Set();
+  const out = [];
+
+  $('a[href]').each((_, el) => {
+    if (out.length >= limit) return;
+    const $a = $(el);
+    const href = ($a.attr('href') || '').trim();
+    if (!href) return;
+    const full = normalizeUrl(href, listUrl);
+    if (!full || isMediaUrl(full) || isIndexOrHomepageUrl(full)) return;
+    if (!pattern.test(href) && !pattern.test(full)) return;
+    if (seen.has(full)) return;
+
+    let rawTitle =
+      $a.find('h1, h2, h3, h4, .title, .headline').first().text() ||
+      $a.attr('title') ||
+      $a.text() ||
+      '';
+    const title = cleanTitle(rawTitle, portal);
+    if (title.length < 12) return;
+
+    const $card = $a.closest('article, .card, .news-item, .story, li, div');
+    const img =
+      extractImgFromEl($a.find('img').first(), full) ||
+      extractImgFromEl($card.find('img').first(), full);
+    const inlineDesc = stripHtml(
+      $card.find('p, .summary, .excerpt, .description, .intro').first().text() || ''
+    );
+    const validInline =
+      inlineDesc.length >= 24 &&
+      !isJunkParagraph(inlineDesc) &&
+      inlineDesc.toLowerCase() !== title.toLowerCase()
+        ? inlineDesc
+        : '';
+
+    seen.add(full);
+    out.push({
+      portal,
+      title,
+      url: full,
+      rawImageUrl: img,
+      snippet: validInline,
+      publishedAt: new Date().toISOString(),
+      hasExplicitDate: false,
+      cats: [],
+      forcedCategory,
+    });
+  });
+
+  return out;
+}
+
+async function loadPreviousFirstSeen() {
+  const map = {};
+  try {
+    const raw = await fs.readFile(FIRST_SEEN_PATH, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && v) map[k] = v;
+      }
+    }
+  } catch {
+    // ignore missing file on first run
+  }
+  const prevUrl = (process.env.FEED_PREVIOUS_URL || '').trim();
+  if (prevUrl && isSafeUrl(prevUrl)) {
+    try {
+      const txt = await fetchText(prevUrl, 6000);
+      if (txt) {
+        const data = JSON.parse(txt);
+        const list = Array.isArray(data.articles) ? data.articles : [];
+        for (const a of list) {
+          if (a?.url && a?.publishedAt && !map[a.url]) {
+            map[a.url] = a.publishedAt;
+          }
+        }
+      }
+    } catch {
+      // ignore if previous live feed unavailable
+    }
+  }
+  return map;
+}
+
+async function main() {
+  const startedAt = Date.now();
+  const firstSeen = await loadPreviousFirstSeen();
+
+  const tasks = [];
+  for (const portal of PORTALS) {
+    tasks.push(async () => {
+      const src = portal.src;
+      if (src.includes('/wp-json/')) return fetchWordPressCandidates(portal, src);
+      if (src.endsWith('.xml') || src.includes('/feed') || src.includes('rss')) {
+        const rss = await fetchRssCandidates(portal, src);
+        if (rss.length > 0) return rss;
+      }
+      return fetchHtmlCandidates(portal, src);
+    });
+  }
+  for (const cfg of SECTION_CONFIGS) {
+    const portal = PORTAL_BY_ID[cfg.portalId];
+    if (!portal) continue;
+    tasks.push(() =>
+      fetchHtmlCandidates(portal, cfg.url, {
+        patternOverride: cfg.pattern,
+        forcedCategory: cfg.category,
+        limit: cfg.limit,
+      })
+    );
+  }
+
+  const candidateLists = await runWithConcurrency(tasks, 10, (fn) => fn());
+
+  // Interleave fairly across all portals and section feeds
+  const interleaved = [];
+  const seenUrls = new Set();
+  for (let round = 0; round < 16; round++) {
+    for (const list of candidateLists) {
+      if (round < list.length && seenUrls.add(list[round].url)) {
+        interleaved.push(list[round]);
+      }
+    }
+  }
+
+  // Enrich candidates so EVERY published article in feed.json has:
+  // 1) valid non-logo thumbnail image
+  // 2) genuine 2-line description (NEVER title fallback / placeholder)
+  const enrichedList = await runWithConcurrency(interleaved.slice(0, 260), 10, async (c) => {
+    if (blockedUrls.has(c.url)) return null;
+    let { title, rawImageUrl: imageUrl, snippet, publishedAt, hasExplicitDate } = c;
+    let needDesc = !hasRealSummary(title, snippet);
+    let needImg = isBadImageUrl(imageUrl);
+
+    if (needDesc || needImg || !hasExplicitDate) {
+      const { meta, html } = await fetchHeadMeta(c.url, 6500);
+      if (meta) {
+        if (needImg) {
+          const normImg = normalizeUrl(meta.ogImg, c.url);
+          if (normImg && !isBadImageUrl(normImg)) {
+            imageUrl = normImg;
+            needImg = false;
+          }
+        }
+        if (meta.ogTitle && cleanSpaces(meta.ogTitle).length >= 10) {
+          title = cleanTitle(meta.ogTitle, c.portal);
+        }
+        if (needDesc && meta.ogDesc) {
+          const desc = cleanSpaces(meta.ogDesc);
+          if (hasRealSummary(title, desc) && !isJunkParagraph(desc)) {
+            snippet = desc;
+            needDesc = false;
+          }
+        }
+        if (meta.pubDate && parseFlexibleDate(meta.pubDate)) {
+          publishedAt = clampIsoDate(meta.pubDate);
+          hasExplicitDate = true;
+        }
+      }
+      if (needDesc && html) {
+        const firstPara = extractFirstValidParagraph(html, title);
+        if (hasRealSummary(title, firstPara)) {
+          snippet = firstPara;
+          needDesc = false;
+        }
+      }
+    }
+
+    if (!hasExplicitDate && firstSeen[c.url]) {
+      publishedAt = firstSeen[c.url];
+    }
+    if (!firstSeen[c.url]) firstSeen[c.url] = publishedAt;
+
+    if (!isRecentEnoughForFeed(publishedAt)) return null;
+    if (isBadImageUrl(imageUrl)) return null;
+
+    const summary = makeSummary(snippet, title, 220);
+    if (!hasRealSummary(title, summary)) return null;
+
+    const category = classifyCategory(title, summary, c.cats, c.url, c.forcedCategory);
+    const words = summary.split(/\s+/).filter(Boolean).length;
+    const readTimeMinutes = Math.max(2, Math.min(8, Math.ceil(words / 40) + 1));
+    const ageMin = (Date.now() - new Date(publishedAt).getTime()) / 60000;
+
+    return {
+      id: stableId(c.portal.id, c.url),
+      title,
+      summary,
+      url: c.url,
+      imageUrl,
+      portalId: c.portal.id,
+      portalNameBn: c.portal.nameBn,
+      portalNameEn: c.portal.nameEn,
+      portalColor: c.portal.color,
+      portalShortMark: c.portal.shortMark,
+      category,
+      categoryLabelBn: CATEGORY_LABELS[category] || 'Bangladesh',
+      publishedAt,
+      author: '',
+      isBreaking: ageMin >= -5 && ageMin <= 120,
+      readTimeMinutes,
+      paragraphs: [],
+      isOfflineSaved: false,
+      savedAt: null,
+      expiresAt: null,
+    };
+  });
+
+  // Deduplicate by URL and Jaccard title similarity
+  const articles = [];
+  const verifiedUrls = new Set();
+  const tokenList = [];
+
+  for (const art of enrichedList) {
+    if (!art) continue;
+    if (verifiedUrls.has(art.url)) continue;
+    const tokens = normalizeTitleTokens(art.title);
+    let merged = false;
+    for (let i = 0; i < articles.length; i++) {
+      if (isDuplicateTitle(tokens, tokenList[i])) {
+        if (art.summary.length > articles[i].summary.length) {
+          verifiedUrls.delete(articles[i].url);
+          verifiedUrls.add(art.url);
+          articles[i] = art;
+          tokenList[i] = tokens;
+        }
+        merged = true;
+        break;
+      }
+    }
+    if (!merged) {
+      verifiedUrls.add(art.url);
+      articles.push(art);
+      tokenList.push(tokens);
+    }
+  }
+
+  articles.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
+
+  const finalArticles = articles.slice(0, 200);
+  const portalCounts = {};
+  const categoryCounts = {};
+  for (const a of finalArticles) {
+    portalCounts[a.portalId] = (portalCounts[a.portalId] || 0) + 1;
+    categoryCounts[a.category] = (categoryCounts[a.category] || 0) + 1;
+  }
+
+  // Trim firstSeen map to max 600 newest entries
+  const trimmedFirstSeen = {};
+  const entries = Object.entries(firstSeen)
+    .sort((a, b) => new Date(b[1]).getTime() - new Date(a[1]).getTime())
+    .slice(0, 600);
+  for (const [k, v] of entries) trimmedFirstSeen[k] = v;
+
+  await fs.mkdir(DIST_DIR, { recursive: true });
+  await fs.mkdir(STATE_DIR, { recursive: true });
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    schemaVersion: 1,
+    generatedAt: nowIso,
+    dhakaDate: getDhakaDateKey(),
+    total: finalArticles.length,
+    portalCounts,
+    categoryCounts,
+    articles: finalArticles,
+  };
+
+  await fs.writeFile(path.join(DIST_DIR, 'feed.json'), JSON.stringify(payload), 'utf8');
+  await fs.writeFile(FIRST_SEEN_PATH, JSON.stringify(trimmedFirstSeen, null, 2) + '\n', 'utf8');
+
+  const statusHtml = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>News 360X Feed Service</title>
+  <style>
+    body{font-family:system-ui,-apple-system,sans-serif;background:#0c0d0e;color:#f3f4f6;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px}
+    .card{max-width:420px;width:100%;background:#16181a;border:1px solid #26292e;border-radius:16px;padding:24px;text-align:center}
+    h1{font-size:20px;margin:0 0 8px}
+    p{font-size:13.5px;color:#9ca3af;margin:6px 0}
+    a{color:#34d399;text-decoration:none;font-weight:600}
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>News 360X Static Feed</h1>
+    <p>Articles: <strong>${finalArticles.length}</strong></p>
+    <p>Last updated (UTC): ${nowIso}</p>
+    <p style="margin-top:16px"><a href="/feed.json">View feed.json</a></p>
+  </div>
+</body>
+</html>`;
+  await fs.writeFile(path.join(DIST_DIR, 'index.html'), statusHtml, 'utf8');
+
+  // Copy _headers into dist/ for Cloudflare Pages CORS + cache headers
+  try {
+    await fs.copyFile(path.join(ROOT, '_headers'), path.join(DIST_DIR, '_headers'));
+  } catch {
+    // optional
+  }
+
+  const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
+  console.log(`Scraped ${finalArticles.length} verified articles in ${elapsed}s (blocked URLs: ${blockedUrls.size})`);
+  console.log('Portals:', JSON.stringify(portalCounts));
+  console.log('Categories:', JSON.stringify(categoryCounts));
+}
+
+main().catch((err) => {
+  console.error('Fatal scrape error:', err);
+  process.exit(1);
+});
