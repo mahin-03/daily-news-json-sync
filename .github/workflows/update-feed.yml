@@ -1,0 +1,110 @@
+name: Update News 360X Feed
+
+on:
+  schedule:
+    # Runs every 10 minutes (GitHub cron is best-effort on public repos)
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-news360x-feed
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Scrape latest Bangladeshi news into dist/feed.json
+        env:
+          FEED_PREVIOUS_URL: ${{ vars.FEED_PUBLIC_URL }}
+        run: node scripts/scrape.mjs
+
+      - name: Verify generated feed.json is valid and non-empty
+        run: |
+          node -e "
+            const fs = require('fs');
+            const data = JSON.parse(fs.readFileSync('dist/feed.json', 'utf8'));
+            if (!Array.isArray(data.articles) || data.articles.length === 0) {
+              console.error('ERROR: dist/feed.json has 0 articles. Aborting deploy to keep existing live feed intact.');
+              process.exit(1);
+            }
+            console.log('Verified dist/feed.json:', data.articles.length, 'articles, dhakaDate=' + data.dhakaDate);
+          "
+
+      - name: Check Cloudflare Pages configuration
+        id: cf_check
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$CF_PAGES_PROJECT" ]; then
+            echo "::error::Missing Cloudflare config. Add secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID, and repository variable CF_PAGES_PROJECT."
+            exit 1
+          fi
+
+      - name: Deploy dist/ to Cloudflare Pages (Direct Upload - does not use 500/mo Git build quota)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
+        run: |
+          npx --yes wrangler@latest pages deploy dist --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
+
+      - name: Auto-keepalive commit (prevents GitHub 60-day schedule auto-disable)
+        run: |
+          set -e
+          STAMP_FILE=".github/keepalive.txt"
+          STATE_FILE="state/first_seen.json"
+          SHOULD_COMMIT=0
+          NOW_EPOCH=$(date -u +%s)
+          if [ ! -f "$STAMP_FILE" ]; then
+            SHOULD_COMMIT=1
+          else
+            # Read epoch directly from file so shallow clone (fetch-depth: 1) works accurately
+            LAST_EPOCH=$(head -n 1 "$STAMP_FILE" | tr -cd '0-9')
+            if [ -z "$LAST_EPOCH" ]; then
+              SHOULD_COMMIT=1
+            else
+              AGE=$((NOW_EPOCH - LAST_EPOCH))
+              # Commit once every 7 days (604800s) so the repo never hits the 60-day inactivity limit
+              if [ "$AGE" -ge 604800 ]; then
+                SHOULD_COMMIT=1
+              fi
+            fi
+          fi
+          if [ "$SHOULD_COMMIT" -eq 1 ]; then
+            mkdir -p .github state
+            {
+              echo "$NOW_EPOCH"
+              date -u +"Last keepalive: %Y-%m-%dT%H:%M:%SZ"
+            } > "$STAMP_FILE"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add "$STAMP_FILE"
+            if [ -f "$STATE_FILE" ]; then
+              git add "$STATE_FILE"
+            fi
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: keepalive & sync first_seen state [skip ci]"
+              git pull --rebase --autostash origin main || true
+              git push
+            fi
+          else
+            echo "Keepalive commit not needed yet (< 7 days since last keepalive)."
+          fi
