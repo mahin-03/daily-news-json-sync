@@ -200,6 +200,24 @@ function upgradeImageUrl(rawUrl) {
       }
     }
 
+    // Upgrade tiny 280-300px thumbnails on Prothom Alo & bdnews24 -> crisp 640px JPEG
+    if (host.includes('media.prothomalo.com') || host.includes('media.assettype.com')) {
+      const w = Number(u.searchParams.get('w') || '0');
+      if (w > 0 && w < 480) {
+        u.searchParams.set('w', '640');
+        return u.toString();
+      }
+    }
+
+    // Upgrade tiny 240px BBC Bangla thumbnails -> crisp 640px JPEG
+    if (host === 'ichef.bbci.co.uk') {
+      const upgraded = u.pathname.replace(/^(\/ace\/(?:ws|standard)\/)240(\/.+)$/i, '$1640$2');
+      if (upgraded !== u.pathname) {
+        u.pathname = upgraded;
+        return u.toString();
+      }
+    }
+
     return u.toString();
   } catch {
     return rawUrl;
@@ -417,23 +435,45 @@ function categoryFromUrlOrCats(url, cats = []) {
   return null;
 }
 
+const BN_PRE = '(?:^|[\\s,\x27‘"“(\\-–—])';
+const BN_POST = '(?=$|[\\s,\x27’"”.,।৷!?;:)\\-–—])';
+
+function matchCategoryByText(rawText) {
+  const text = normalizeBn(rawText).toLowerCase();
+  if (!text) return null;
+
+  // Use Bangla word boundaries for short terms so e.g. 'স্লোগানে' / 'বাগান' never match 'গান'
+  if (new RegExp(`মতামত|সম্পাদকীয়|কলাম|বিশ্লেষণ|প্রবন্ধ|\\bopinion\\b|\\beditorial\\b|\\bcolumn\\b`).test(text)) return 'opinion';
+  if (new RegExp(`চাকরি|চাকরির|নিয়োগ বিজ্ঞপ্তি|জব সার্কুলার|চাকরির খবর|কর্মসংস্থান|শূন্যপদ|পদসংখ্যা|ক্যারিয়ার|${BN_PRE}(?:নিয়োগ|ভাইভা)(?:টি|ের|ে)?${BN_POST}|\\bjobs?\\b|\\bcareer\\b|\\bhiring\\b|\\bvacancy\\b|\\brecruitment\\b|\\bjob circular\\b`).test(text)) return 'jobs';
+  if (new RegExp(`ক্রিকেট|ফুটবল|সাকিব|লিটন|মিরাজ|বিশ্বকাপ|টুর্নামেন্ট|টেস্ট ম্যাচ|ওয়ানডে|টি-টোয়েন্টি|আইপিএল|বিপিএল|ফিফটি|${BN_PRE}খেলা(?:টি|র|য়)?${BN_POST}|\\bcricket\\b|\\bfootball\\b|\\bsports\\b|\\bmatch\\b`).test(text)) return 'sports';
+  if (new RegExp(`প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|স্মার্টফোন|ইন্টারনেট|সাইবার|হ্যাকার|সফটওয়্যার|${BN_PRE}(?:এআই|অ্যাপ|অ্যাপস)${BN_POST}|\\btech\\b|\\bsoftware\\b|\\bgoogle\\b|\\bapple\\b|\\bai\\b|\\bdigital\\b|\\bcyber\\b`).test(text)) return 'tech';
+  if (new RegExp(`শিক্ষা|বিশ্ববিদ্যালয়|পরীক্ষা|এসএসসি|এইচএসসি|বিসিএস|ভর্তি|মাদরাসা|মাদ্রাসা|${BN_PRE}(?:স্কুল|কলেজ)(?:ের|ে|গুলো)?${BN_POST}|\\beducation\\b|\\buniversity\\b|\\bexam\\b`).test(text)) return 'education';
+  if (new RegExp(`অর্থনীতি|শেয়ারবাজার|শেয়ার|ডলার|বাজেট|রপ্তানি|আমদানি|মুদ্রাস্ফীতি|পুঁজিবাজার|খেলাপি ঋণ|${BN_PRE}(?:ব্যাংক(?:ের|ে|টি|গুলো)?|ব্যবসা(?:র|য়|য়ী|বাণিজ্য)?)${BN_POST}|\\beconomy\\b|\\bbank\\b|\\bbusiness\\b|\\binflation\\b`).test(text)) return 'economy';
+  if (new RegExp(`নির্বাচন|রাজনীতি|সংসদ|বিএনপি|আওয়ামী|আ\\.লীগ|জামায়াত|এনসিপি|জাতীয় পার্টি|মন্ত্রণালয়|দলীয়|সর্বদলীয়|${BN_PRE}স্লোগান(?:ে|ের)?${BN_POST}|\\bpolitics\\b|\\belection\\b|\\bparliament\\b`).test(text)) return 'politics';
+  if (new RegExp(`আন্তর্জাতিক|যুক্তরাষ্ট্র|চীন|রাশিয়া|ইউক্রেন|গাজা|ফিলিস্তিন|ইসরায়েল|ইরান|মধ্যপ্রাচ্য|কিউবা|ট্রাম্প|${BN_PRE}ভারত(?:ের|ে|কে|ীয়)?${BN_POST}|\\bworld\\b|\\binternational\\b|\\busa\\b`).test(text)) return 'international';
+  if (new RegExp(`বিনোদন|সিনেমা|অভিনয়|অভিনেতা|অভিনেত্রী|ওয়েবফিল্ম|চলচ্চিত্র|ওটিটি|শোবিজ|কনসার্ট|গীতিকার|${BN_PRE}গান(?:টি|ের|ে|ও)?${BN_POST}|\\bentertainment\\b|\\bmovie\\b|\\bfilm\\b|\\bmusic\\b`).test(text)) return 'entertainment';
+  if (new RegExp(`স্বাস্থ্য(?!মন্ত্রী|প্রতিমন্ত্রী|মন্ত্রণালয়|সচিব|খাতে|খাত)|ডেঙ্গু|রেসিপি|ভ্রমণ|লাইফস্টাইল|ফ্যাশন|পুষ্টি|রূপচর্চা|\\bhealth\\b|\\blifestyle\\b|\\btravel\\b`).test(text)) return 'lifestyle';
+  return null;
+}
+
 function classifyCategory(title, summary, cats, url, forcedCategory) {
   if (forcedCategory && CATEGORY_LABELS[forcedCategory]) return forcedCategory;
   const fromPath = categoryFromUrlOrCats(url, cats);
-  if (fromPath) return fromPath;
-  const text = normalizeBn(`${title} ${summary}`).toLowerCase();
-
-  if (/মতামত|সম্পাদকীয়|কলাম|বিশ্লেষণ|প্রবন্ধ|\bopinion\b|\beditorial\b|\bcolumn\b/.test(text)) return 'opinion';
-  if (/চাকরি|চাকরির|নিয়োগ|পদসংখ্যা|ক্যারিয়ার|কর্মসংস্থান|ভাইভা|শূন্যপদ|নিয়োগ বিজ্ঞপ্তি|জব সার্কুলার|চাকরির খবর|\bjobs?\b|\bcareer\b|\bhiring\b|\bvacancy\b|\brecruitment\b|\bjob circular\b/.test(text)) return 'jobs';
-  if (/ক্রিকেট|ফুটবল|সাকিব|লিটন|মিরাজ|বিশ্বকাপ|খেলা|টুর্নামেন্ট|টেস্ট ম্যাচ|ওয়ানডে|টি-টোয়েন্টি|আইপিএল|বিপিএল|\bcricket\b|\bfootball\b|\bsports\b|\bmatch\b/.test(text)) return 'sports';
-  if (/প্রযুক্তি|এআই|কৃত্রিম বুদ্ধিমত্তা|স্মার্টফোন|অ্যাপ|ইন্টারনেট|সাইবার|সফটওয়্যার|\btech\b|\bsoftware\b|\bgoogle\b|\bapple\b|\bai\b|\bdigital\b/.test(text)) return 'tech';
-  if (/শিক্ষা|বিশ্ববিদ্যালয়|পরীক্ষা|এসএসসি|এইচএসসি|বিসিএস|ভর্তি|স্কুল|কলেজ|মাদরাসা|\beducation\b|\buniversity\b|\bexam\b/.test(text)) return 'education';
-  if (/অর্থনীতি|ব্যাংক|শেয়ার|ডলার|বাজেট|রপ্তানি|আমদানি|মুদ্রাস্ফীতি|ব্যবসা|পুঁজিবাজার|\beconomy\b|\bbank\b|\bbusiness\b|\binflation\b/.test(text)) return 'economy';
-  if (/নির্বাচন|রাজনীতি|সংসদ|বিএনপি|আওয়ামী|আ\.লীগ|জামায়াত|এনসিপি|মন্ত্রণালয়|দলীয়|\bpolitics\b|\belection\b|\bparliament\b/.test(text)) return 'politics';
-  if (/আন্তর্জাতিক|যুক্তরাষ্ট্র|চীন|ভারত|রাশিয়া|ইউক্রেন|গাজা|ফিলিস্তিন|ইসরায়েল|ইরান|মধ্যপ্রাচ্য|\bworld\b|\binternational\b|\busa\b/.test(text)) return 'international';
-  if (/বিনোদন|সিনেমা|অভিনয়|অভিনেতা|অভিনেত্রী|ওয়েবফিল্ম|গান|চলচ্চিত্র|ওটিটি|শোবিজ|কনসার্ট|\bentertainment\b|\bmovie\b|\bfilm\b|\bmusic\b/.test(text)) return 'entertainment';
-  if (/স্বাস্থ্য|ডেঙ্গু|রেসিপি|ভ্রমণ|লাইফস্টাইল|ফ্যাশন|পুষ্টি|রূপচর্চা|\bhealth\b|\blifestyle\b|\btravel\b/.test(text)) return 'lifestyle';
-  return 'national';
+  // Respect specific portal section paths (sports, politics, education, etc.)
+  if (fromPath && fromPath !== 'national') return fromPath;
+  // Title-first keyword matching avoids summary-word leaks (e.g. 'ব্যবসায়ীদের' in crime news)
+  const fromTitle = matchCategoryByText(title);
+  if (fromTitle) return fromTitle;
+  // For generic /bangladesh/ or slug-less URLs, only check strong topic categories on title+summary
+  if (fromPath === 'national') {
+    const u = String(url || '').toLowerCase();
+    // Keep explicit /bangladesh/ or /national/ stories unless title strongly signaled a topic above
+    if (u.includes('/bangladesh/') || u.includes('/national/') || u.includes('/country/') || u.includes('/saradesh/')) {
+      return 'national';
+    }
+  }
+  const fromBoth = matchCategoryByText(`${title} ${summary}`);
+  return fromBoth || 'national';
 }
 
 function normalizeTitleTokens(title) {
@@ -460,28 +500,32 @@ function stableId(portalId, url) {
   return `${portalId}_${crypto.createHash('sha1').update(url).digest('hex').slice(0, 12)}`;
 }
 
-async function fetchText(url, timeoutMs = 8000) {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const res = await fetch(url, { headers: HEADERS, signal: ctrl.signal, redirect: 'follow' });
-    if (res.status === 403 || res.status === 429 || res.status === 503) {
-      blockedUrls.add(url);
-      return null;
+async function fetchText(url, timeoutMs = 9500, retries = 1) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { headers: HEADERS, signal: ctrl.signal, redirect: 'follow' });
+      if (res.status === 403 || res.status === 429 || res.status === 503) {
+        blockedUrls.add(url);
+        return null;
+      }
+      if (!res.ok) return null;
+      const text = await res.text();
+      if (isCloudflareBlockPage(text)) {
+        blockedUrls.add(url);
+        return null;
+      }
+      blockedUrls.delete(url);
+      return text;
+    } catch {
+      if (attempt >= retries) return null;
+      await new Promise((r) => setTimeout(r, 350));
+    } finally {
+      clearTimeout(timer);
     }
-    if (!res.ok) return null;
-    const text = await res.text();
-    if (isCloudflareBlockPage(text)) {
-      blockedUrls.add(url);
-      return null;
-    }
-    blockedUrls.delete(url);
-    return text;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
   }
+  return null;
 }
 
 async function fetchHeadMeta(url, timeoutMs = 6000) {
@@ -835,7 +879,7 @@ async function main() {
     let needImg = isBadImageUrl(imageUrl);
 
     if (needDesc || needImg || !hasExplicitDate) {
-      const { meta, html } = await fetchHeadMeta(c.url, 6500);
+      const { meta, html } = await fetchHeadMeta(c.url, 9000);
       if (meta) {
         if (needImg) {
           const normImg = upgradeImageUrl(normalizeUrl(meta.ogImg, c.url));
@@ -1020,8 +1064,12 @@ async function main() {
   }
 
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
-  console.log(`Scraped ${finalArticles.length} verified articles in ${elapsed}s (blocked URLs: ${blockedUrls.size})`);
+  const missingPortals = PORTALS.map((p) => p.id).filter((id) => !portalCounts[id]);
+  console.log(`Scraped ${finalArticles.length} verified articles from ${Object.keys(portalCounts).length}/${PORTALS.length} portals in ${elapsed}s (blocked URLs: ${blockedUrls.size})`);
   console.log('Portals:', JSON.stringify(portalCounts));
+  if (missingPortals.length > 0) {
+    console.log('Missing portals (likely datacenter IP block or timeout):', missingPortals.join(', '));
+  }
   console.log('Categories:', JSON.stringify(categoryCounts));
 }
 
