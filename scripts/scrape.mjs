@@ -68,20 +68,37 @@ const HTML_LINK_PATTERNS = {
 };
 
 const SECTION_CONFIGS = [
-  // Jobs (5)
-  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/chakri', category: 'jobs', pattern: /\/chakri\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 10 },
-  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/career', category: 'jobs', pattern: null, limit: 8 },
+  // Jobs (5) — 72h retention
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/chakri', category: 'jobs', pattern: /\/chakri\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 12 },
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/career', category: 'jobs', pattern: null, limit: 10 },
   { portalId: 'bhorerkagoj', url: 'https://www.bhorerkagoj.net/career', category: 'jobs', pattern: null, limit: 8 },
-  { portalId: 'rtvonline', url: 'https://www.rtvonline.com/jobs', category: 'jobs', pattern: null, limit: 8 },
-  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/career', category: 'jobs', pattern: null, limit: 8 },
-  // Tech (3)
+  { portalId: 'rtvonline', url: 'https://www.rtvonline.com/jobs', category: 'jobs', pattern: null, limit: 10 },
+  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/career', category: 'jobs', pattern: null, limit: 10 },
+  // Economy (5)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/business', category: 'economy', pattern: /\/business\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'tbsnews', url: 'https://www.tbsnews.net/bangla/economy', category: 'economy', pattern: null, limit: 6 },
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/business', category: 'economy', pattern: null, limit: 6 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/business', category: 'economy', pattern: null, limit: 6 },
+  { portalId: 'bdnews24', url: 'https://bangla.bdnews24.com/economy', category: 'economy', pattern: /\/(?:economy|business)\/[a-z0-9]{6,}$/i, limit: 6 },
+  // Lifestyle (4)
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/lifestyle', category: 'lifestyle', pattern: /\/lifestyle\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/lifestyle', category: 'lifestyle', pattern: null, limit: 6 },
+  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/lifestyle', category: 'lifestyle', pattern: null, limit: 6 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/life-living', category: 'lifestyle', pattern: null, limit: 6 },
+  // Tech (6)
   { portalId: 'prothomalo', url: 'https://www.prothomalo.com/technology', category: 'tech', pattern: /\/technology\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
   { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/tech-startup', category: 'tech', pattern: null, limit: 6 },
   { portalId: 'sarabangla', url: 'https://sarabangla.net/category/tech/', category: 'tech', pattern: null, limit: 6 },
-  // Sports (3)
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/technology', category: 'tech', pattern: null, limit: 6 },
+  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/tech', category: 'tech', pattern: null, limit: 6 },
+  { portalId: 'bdnews24', url: 'https://bangla.bdnews24.com/tech', category: 'tech', pattern: /\/tech\/[a-z0-9]{6,}$/i, limit: 6 },
+  // Sports (6)
   { portalId: 'prothomalo', url: 'https://www.prothomalo.com/sports', category: 'sports', pattern: /\/sports\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
   { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/sports', category: 'sports', pattern: null, limit: 6 },
   { portalId: 'rtvonline', url: 'https://www.rtvonline.com/sports', category: 'sports', pattern: null, limit: 6 },
+  { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/sports', category: 'sports', pattern: null, limit: 6 },
+  { portalId: 'ntvbd', url: 'https://www.ntvbd.com/sports', category: 'sports', pattern: null, limit: 6 },
+  { portalId: 'bdnews24', url: 'https://bangla.bdnews24.com/sport', category: 'sports', pattern: /\/sport\/[a-z0-9]{6,}$/i, limit: 6 },
   // Entertainment (3)
   { portalId: 'prothomalo', url: 'https://www.prothomalo.com/entertainment', category: 'entertainment', pattern: /\/entertainment\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
   { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/entertainment', category: 'entertainment', pattern: null, limit: 6 },
@@ -89,9 +106,12 @@ const SECTION_CONFIGS = [
   // Education (2)
   { portalId: 'prothomalo', url: 'https://www.prothomalo.com/education', category: 'education', pattern: /\/education\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
   { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/education', category: 'education', pattern: null, limit: 6 },
-  // Opinion (2)
-  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/opinion', category: 'opinion', pattern: /\/opinion\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 6 },
-  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/opinion', category: 'opinion', pattern: null, limit: 6 },
+  // Opinion (5) — 72h retention
+  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/opinion', category: 'opinion', pattern: /\/opinion\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 8 },
+  { portalId: 'dailystar', url: 'https://bangla.thedailystar.net/opinion', category: 'opinion', pattern: /\/opinion\/.*\d{5,}/i, limit: 8 },
+  { portalId: 'tbsnews', url: 'https://www.tbsnews.net/bangla/opinion', category: 'opinion', pattern: null, limit: 8 },
+  { portalId: 'sarabangla', url: 'https://sarabangla.net/category/opinion/', category: 'opinion', pattern: /\/(?:opinion|editors-note|column)\/post-\d+/i, limit: 8 },
+  { portalId: 'bdnews24', url: 'https://bangla.bdnews24.com/opinion', category: 'opinion', pattern: /\/opinion\/[a-z0-9]{6,}$/i, limit: 8 },
 ];
 
 const INDEX_WORDS = new Set([
@@ -317,22 +337,27 @@ function makeSummary(lead, title, maxLen = 220) {
   const normTitle = cleanSpaces(title).toLowerCase();
   if (cleanLead.length < 24 || cleanLead.toLowerCase() === normTitle) return '';
 
+  // Strip stray "। ..." or space before ellipsis
+  const normLead = cleanLead
+    .replace(/([।৷?!])\s*(?:\.{2,}|…)$/u, '$1')
+    .replace(/\s+(\.{2,}|…)$/u, '...');
+
   // Keep already-clean ellipsis summaries intact (avoid slicing off trailing dots)
-  if ((cleanLead.endsWith('...') || cleanLead.endsWith('…')) && cleanLead.length <= maxLen + 8) {
-    return cleanLead;
+  if ((normLead.endsWith('...') || normLead.endsWith('…')) && normLead.length <= maxLen + 8) {
+    return normLead;
   }
 
-  if (cleanLead.length <= maxLen) {
-    if (!looksTruncatedSnippet(cleanLead)) return cleanLead;
+  if (normLead.length <= maxLen) {
+    if (!looksTruncatedSnippet(normLead)) return normLead;
     // If source snippet ended mid-word without punctuation, cut back cleanly
-    const sentIdx = lastSentenceEnd(cleanLead, 40);
-    if (sentIdx >= 40) return cleanLead.slice(0, sentIdx + 1).trim();
-    const lastSpace = cleanLead.lastIndexOf(' ');
-    if (lastSpace > 24) return `${cleanLead.slice(0, lastSpace).trim()}...`;
-    return `${cleanLead}...`;
+    const sentIdx = lastSentenceEnd(normLead, 40);
+    if (sentIdx >= 40) return normLead.slice(0, sentIdx + 1).trim();
+    const lastSpace = normLead.lastIndexOf(' ');
+    if (lastSpace > 24) return `${normLead.slice(0, lastSpace).trim()}...`;
+    return `${normLead}...`;
   }
 
-  const cut = cleanLead.slice(0, maxLen);
+  const cut = normLead.slice(0, maxLen);
   const sentIdx = lastSentenceEnd(cut, 90);
   if (sentIdx >= 90) return cut.slice(0, sentIdx + 1).trim();
   const lastSpace = cut.lastIndexOf(' ');
@@ -374,14 +399,15 @@ function clampIsoDate(raw) {
   return d.toISOString();
 }
 
-function isRecentEnoughForFeed(iso) {
+function isRecentEnoughForFeed(iso, category = '') {
   const d = parseFlexibleDate(iso);
   if (!d) return false;
   const todayDhaka = getDhakaDateKey();
   const itemDhaka = getDhakaDateKey(d);
   if (itemDhaka === todayDhaka) return true;
   const ageHours = (Date.now() - d.getTime()) / (3600 * 1000);
-  return ageHours >= -1 && ageHours <= 30;
+  const maxHours = (category === 'jobs' || category === 'opinion') ? 72 : 30;
+  return ageHours >= -1 && ageHours <= maxHours;
 }
 
 function categoryFromUrlOrCats(url, cats = []) {
@@ -870,7 +896,7 @@ async function main() {
   // Enrich candidates so EVERY published article in feed.json has:
   // 1) valid non-logo thumbnail image
   // 2) genuine 2-line description (NEVER title fallback / placeholder)
-  const enrichedList = await runWithConcurrency(interleaved.slice(0, 260), 10, async (c) => {
+  const enrichedList = await runWithConcurrency(interleaved.slice(0, 380), 12, async (c) => {
     if (blockedUrls.has(c.url)) return null;
     let { title, rawImageUrl: imageUrl, snippet, publishedAt, hasExplicitDate } = c;
     imageUrl = upgradeImageUrl(imageUrl);
@@ -906,10 +932,10 @@ async function main() {
           hasExplicitDate = true;
         }
       }
-      if (needDesc && html) {
+      if (html) {
         const firstPara = extractFirstValidParagraph(html, title);
-        if (hasRealSummary(title, firstPara)) {
-          if (!looksTruncatedSnippet(firstPara) || !hasRealSummary(title, snippet) || snippet.includes('\uFFFD')) {
+        if (hasRealSummary(title, firstPara) && !firstPara.includes('\uFFFD')) {
+          if (!looksTruncatedSnippet(firstPara) || needDesc || !hasRealSummary(title, snippet) || snippet.includes('\uFFFD')) {
             snippet = firstPara;
             needDesc = false;
           }
@@ -922,7 +948,6 @@ async function main() {
     }
     if (!firstSeen[c.url]) firstSeen[c.url] = publishedAt;
 
-    if (!isRecentEnoughForFeed(publishedAt)) return null;
     imageUrl = upgradeImageUrl(imageUrl);
     if (isBadImageUrl(imageUrl)) return null;
 
@@ -930,6 +955,7 @@ async function main() {
     if (!hasRealSummary(title, summary)) return null;
 
     const category = classifyCategory(title, summary, c.cats, c.url, c.forcedCategory);
+    if (!isRecentEnoughForFeed(publishedAt, category)) return null;
     const words = summary.split(/\s+/).filter(Boolean).length;
     const readTimeMinutes = Math.max(2, Math.min(8, Math.ceil(words / 40) + 1));
     const ageMin = (Date.now() - new Date(publishedAt).getTime()) / 60000;
@@ -999,7 +1025,7 @@ async function main() {
   });
   uniqueArticles.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
-  const finalArticles = uniqueArticles.slice(0, 200);
+  const finalArticles = uniqueArticles.slice(0, 260);
   const portalCounts = {};
   const categoryCounts = {};
   for (const a of finalArticles) {
