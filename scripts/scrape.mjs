@@ -169,6 +169,43 @@ function normalizeUrl(raw, baseUrl) {
   }
 }
 
+function upgradeImageUrl(rawUrl) {
+  if (!rawUrl) return rawUrl;
+  try {
+    const u = new URL(rawUrl);
+    const host = u.hostname.toLowerCase();
+
+    // Unwrap UNB compressed 170x99 proxy URLs -> direct full-res WebP image
+    if (host.includes('unb.com.bd') && u.pathname.toLowerCase().includes('/compressed')) {
+      const inner = u.searchParams.get('url');
+      if (inner && isSafeUrl(inner) && !isBadImageUrl(inner)) {
+        return upgradeImageUrl(inner);
+      }
+    }
+
+    // Rewrite Daily Star Drupal image styles (which serve image/avif even on .jpg URLs)
+    // to styles/social_share/public/... (guaranteed JPEG/PNG across all Android versions)
+    if (host.includes('thedailystar.net')) {
+      const m = u.pathname.match(/^(\/sites\/default\/files\/styles\/)([^/]+)(\/public\/.+)$/i);
+      if (m) {
+        const cleanRest = m[3].replace(/\.avif$/i, '');
+        if (m[2].toLowerCase() !== 'social_share' || cleanRest !== m[3]) {
+          u.pathname = `${m[1]}social_share${cleanRest}`;
+          u.search = '';
+          return u.toString();
+        }
+      } else if (/\.avif$/i.test(u.pathname)) {
+        u.pathname = u.pathname.replace(/\.avif$/i, '');
+        return u.toString();
+      }
+    }
+
+    return u.toString();
+  } catch {
+    return rawUrl;
+  }
+}
+
 function isIndexOrHomepageUrl(rawUrl) {
   try {
     const u = new URL(rawUrl);
@@ -233,12 +270,53 @@ function hasRealSummary(title, summary) {
   return true;
 }
 
+function looksTruncatedSnippet(text) {
+  const s = cleanSpaces(text);
+  if (!s) return true;
+  if (/\.\.\.$|…$/.test(s)) return false;
+  return !/[।৷.!?…"”’"')\]]$/.test(s);
+}
+
+function lastSentenceEnd(text, minIdx = 40) {
+  let best = -1;
+  for (let i = text.length - 1; i >= minIdx; i--) {
+    const ch = text[i];
+    if (ch === '।' || ch === '৷' || ch === '!' || ch === '?' || ch === '.') {
+      if (ch === '.') {
+        // Avoid cutting inside ellipses (...), decimal numbers (10.5), or short abbreviations (ড.)
+        if ((i > 0 && text[i - 1] === '.') || (i < text.length - 1 && text[i + 1] === '.')) continue;
+        if (i > 0 && i < text.length - 1 && /[0-9০-৯]/.test(text[i - 1]) && /[0-9০-৯]/.test(text[i + 1])) continue;
+      }
+      best = i;
+      break;
+    }
+  }
+  return best;
+}
+
 function makeSummary(lead, title, maxLen = 220) {
-  const cleanLead = cleanSpaces(lead);
+  const cleanLead = cleanSpaces(String(lead || '').replace(/\u00A0/g, ' ').replace(/&nbsp;/gi, ' '));
   const normTitle = cleanSpaces(title).toLowerCase();
   if (cleanLead.length < 24 || cleanLead.toLowerCase() === normTitle) return '';
-  if (cleanLead.length <= maxLen) return cleanLead;
+
+  // Keep already-clean ellipsis summaries intact (avoid slicing off trailing dots)
+  if ((cleanLead.endsWith('...') || cleanLead.endsWith('…')) && cleanLead.length <= maxLen + 8) {
+    return cleanLead;
+  }
+
+  if (cleanLead.length <= maxLen) {
+    if (!looksTruncatedSnippet(cleanLead)) return cleanLead;
+    // If source snippet ended mid-word without punctuation, cut back cleanly
+    const sentIdx = lastSentenceEnd(cleanLead, 40);
+    if (sentIdx >= 40) return cleanLead.slice(0, sentIdx + 1).trim();
+    const lastSpace = cleanLead.lastIndexOf(' ');
+    if (lastSpace > 24) return `${cleanLead.slice(0, lastSpace).trim()}...`;
+    return `${cleanLead}...`;
+  }
+
   const cut = cleanLead.slice(0, maxLen);
+  const sentIdx = lastSentenceEnd(cut, 90);
+  if (sentIdx >= 90) return cut.slice(0, sentIdx + 1).trim();
   const lastSpace = cut.lastIndexOf(' ');
   return `${(lastSpace > 80 ? cut.slice(0, lastSpace) : cut).trim()}...`;
 }
@@ -460,8 +538,8 @@ function extractFirstValidParagraph(html, title) {
   for (const sel of selectors) {
     $(sel).each((_, el) => {
       if (best) return;
-      const p = cleanSpaces($(el).text());
-      if (p.length >= 40 && !isJunkParagraph(p) && p.toLowerCase() !== normTitle) {
+      const p = cleanSpaces($(el).text().replace(/\u00A0/g, ' ').replace(/&nbsp;/gi, ' '));
+      if (p.length >= 40 && !p.includes('\uFFFD') && !isJunkParagraph(p) && p.toLowerCase() !== normTitle) {
         best = p;
       }
     });
@@ -484,7 +562,7 @@ function extractImgFromEl($el, baseUrl) {
     }
   }
   for (const raw of cands) {
-    const norm = normalizeUrl(raw, baseUrl);
+    const norm = upgradeImageUrl(normalizeUrl(raw, baseUrl));
     if (norm && !isBadImageUrl(norm)) return norm;
   }
   return null;
@@ -519,10 +597,10 @@ async function fetchWordPressCandidates(portal, url) {
       if (title.length < 8) continue;
       const excerpt = stripHtml(post.excerpt?.rendered || '');
       const contentLead = extractFirstValidParagraph(post.content?.rendered || '', title);
-      const img = normalizeUrl(
+      const img = upgradeImageUrl(normalizeUrl(
         post._embedded?.['wp:featuredmedia']?.[0]?.source_url || null,
         link
-      );
+      ));
       const pubRaw = post.date_gmt ? `${post.date_gmt}Z` : post.date;
       const parsedPub = parseFlexibleDate(pubRaw);
       out.push({
@@ -564,7 +642,7 @@ async function fetchRssCandidates(portal, rssUrl) {
       const mediaThumb =
         $it.find('media\\:thumbnail, thumbnail').attr('url') ||
         $it.find('media\\:content, content').attr('url');
-      let img = normalizeUrl(enclosure || mediaThumb, link);
+      let img = upgradeImageUrl(normalizeUrl(enclosure || mediaThumb, link));
       if (isBadImageUrl(img) && rawContent) {
         const $c = cheerio.load(rawContent);
         img = extractImgFromEl($c('img').first(), link);
@@ -751,14 +829,16 @@ async function main() {
   const enrichedList = await runWithConcurrency(interleaved.slice(0, 260), 10, async (c) => {
     if (blockedUrls.has(c.url)) return null;
     let { title, rawImageUrl: imageUrl, snippet, publishedAt, hasExplicitDate } = c;
-    let needDesc = !hasRealSummary(title, snippet) || snippet.includes('\uFFFD');
+    imageUrl = upgradeImageUrl(imageUrl);
+    let snippetTruncated = looksTruncatedSnippet(snippet);
+    let needDesc = !hasRealSummary(title, snippet) || snippet.includes('\uFFFD') || snippetTruncated;
     let needImg = isBadImageUrl(imageUrl);
 
     if (needDesc || needImg || !hasExplicitDate) {
       const { meta, html } = await fetchHeadMeta(c.url, 6500);
       if (meta) {
         if (needImg) {
-          const normImg = normalizeUrl(meta.ogImg, c.url);
+          const normImg = upgradeImageUrl(normalizeUrl(meta.ogImg, c.url));
           if (normImg && !isBadImageUrl(normImg)) {
             imageUrl = normImg;
             needImg = false;
@@ -770,8 +850,11 @@ async function main() {
         if (needDesc && meta.ogDesc) {
           const desc = stripHtml(meta.ogDesc);
           if (hasRealSummary(title, desc) && !isJunkParagraph(desc)) {
-            snippet = desc;
-            needDesc = false;
+            if (!looksTruncatedSnippet(desc) || !hasRealSummary(title, snippet) || snippet.includes('\uFFFD')) {
+              snippet = desc;
+              snippetTruncated = looksTruncatedSnippet(desc);
+              needDesc = snippetTruncated;
+            }
           }
         }
         if (meta.pubDate && parseFlexibleDate(meta.pubDate)) {
@@ -782,8 +865,10 @@ async function main() {
       if (needDesc && html) {
         const firstPara = extractFirstValidParagraph(html, title);
         if (hasRealSummary(title, firstPara)) {
-          snippet = firstPara;
-          needDesc = false;
+          if (!looksTruncatedSnippet(firstPara) || !hasRealSummary(title, snippet) || snippet.includes('\uFFFD')) {
+            snippet = firstPara;
+            needDesc = false;
+          }
         }
       }
     }
@@ -794,6 +879,7 @@ async function main() {
     if (!firstSeen[c.url]) firstSeen[c.url] = publishedAt;
 
     if (!isRecentEnoughForFeed(publishedAt)) return null;
+    imageUrl = upgradeImageUrl(imageUrl);
     if (isBadImageUrl(imageUrl)) return null;
 
     const summary = makeSummary(snippet, title, 220);
