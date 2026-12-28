@@ -64,7 +64,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT }}
         run: |
-          npx --yes wrangler@latest pages deploy dist --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
+          npx --yes wrangler@4.177.0 pages deploy dist --project-name="$CF_PAGES_PROJECT" --branch=main --commit-dirty=true
 
       - name: Auto-keepalive commit (prevents GitHub 60-day schedule auto-disable)
         run: |
