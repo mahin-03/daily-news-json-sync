@@ -47,14 +47,14 @@ async function getAccessToken(serviceAccount) {
   const signer = crypto.createSign('RSA-SHA256');
   signer.update(unsigned);
   signer.end();
-  const signature = base64Url(signer.sign(serviceAccount.private_key));
+  const signature = base64Url(signer.sign(String(serviceAccount.private_key).replace(/\\n/g, '\n')));
   const jwt = `${unsigned}.${signature}`;
 
   const tokenRes = await fetch(serviceAccount.token_uri || 'https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-bearer:jwt-bearer',
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
       assertion: jwt,
     }),
     signal: AbortSignal.timeout(15000),
@@ -210,6 +210,7 @@ async function main() {
 }
 
 main().catch((err) => {
+  console.log(`::warning::FCM error (non-fatal): ${err?.message || err}`);
   console.error('FCM error (non-fatal):', err?.message || err);
   process.exit(0);
 });
