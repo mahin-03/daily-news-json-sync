@@ -168,7 +168,6 @@ async function main() {
         notification: {
           channel_id: 'news360x_breaking_channel',
           sound: 'default',
-          click_action: 'FLUTTER_NOTIFICATION_CLICK',
         },
       },
       apns: {
