@@ -293,8 +293,26 @@ function isJunkParagraph(p) {
     l.includes('subscribe to') ||
     l.includes('enable javascript') ||
     l.includes('email protection') ||
-    l.includes('cloudflare')
+    l.includes('cloudflare') ||
+    l.includes('আরও পড়ুন') ||
+    l.includes('আরও পড়ুন') ||
+    l.includes('আরও দেখুন') ||
+    l.includes('সম্পর্কিত খবর') ||
+    l.includes('এ সম্পর্কিত') ||
+    l.includes('বিস্তারিত পড়ুন') ||
+    l.includes('বিস্তারিত পড়ুন') ||
+    l.includes('সর্বশেষ খবর') ||
+    l.includes('ভিডিও দেখুন') ||
+    l.includes('ছবিতে দেখুন') ||
+    l.includes('শেয়ার করুন') ||
+    l.includes('শেয়ার করুন') ||
+    (t.match(/ঘণ্টা আগে|মিনিট আগে/g) || []).length >= 2
   );
+}
+
+function isPhotoGalleryTitle(title) {
+  const t = cleanSpaces(title);
+  return /(দেখুন\s*[০-৯0-9]+\s*ছবি|ছবিতে\s*দেখুন|ফটো\s*গ্যালারি)/i.test(t);
 }
 
 function hasRealSummary(title, summary) {
@@ -598,24 +616,49 @@ async function fetchHeadMeta(url, timeoutMs = 6000) {
   };
 }
 
-function extractFirstValidParagraph(html, title) {
-  if (!html) return '';
+function extractFullParagraphs(html, title, maxParas = 24, maxChars = 4800) {
+  if (!html) return [];
   const $ = cheerio.load(html);
-  $('script, style, nav, header, footer, aside, form, noscript').remove();
+  $(
+    'script, style, nav, header, footer, aside, form, noscript, ' +
+    '[class*="also-read"], [class*="read-more"], [class*="related-news"], ' +
+    '[class*="related-stories"], [class*="more-news"], [class*="advertisement"], ' +
+    '[class*="breadcrumb"], [class*="social-share"]'
+  ).remove();
   const normTitle = cleanSpaces(title).toLowerCase();
-  let best = '';
-  const selectors = ['article p', '[itemprop="articleBody"] p', '.story-element-text p', '.details-text p', '.news-details p', '.content p', 'p'];
+  const selectors = [
+    'article [itemprop="articleBody"] p',
+    '[itemprop="articleBody"] p',
+    '.story-element-text p',
+    '.details-text p',
+    '.news-details p',
+    'article p',
+    '.content p',
+    'p',
+  ];
   for (const sel of selectors) {
+    const found = [];
+    const seen = new Set();
+    let totalChars = 0;
     $(sel).each((_, el) => {
-      if (best) return;
+      if (found.length >= maxParas || totalChars >= maxChars) return;
       const p = cleanSpaces($(el).text().replace(/\u00A0/g, ' ').replace(/&nbsp;/gi, ' '));
-      if (p.length >= 40 && !p.includes('\uFFFD') && !isJunkParagraph(p) && p.toLowerCase() !== normTitle) {
-        best = p;
-      }
+      if (p.length < 35 || p.includes('\uFFFD') || isJunkParagraph(p)) return;
+      const low = p.toLowerCase();
+      if (low === normTitle || seen.has(low)) return;
+      seen.add(low);
+      found.push(p);
+      totalChars += p.length;
     });
-    if (best) break;
+    if (found.length >= 2) return found;
+    if (found.length === 1 && sel === 'p') return found;
   }
-  return best;
+  return [];
+}
+
+function extractFirstValidParagraph(html, title) {
+  const paras = extractFullParagraphs(html, title, 3, 900);
+  return paras[0] || '';
 }
 
 function extractImgFromEl($el, baseUrl) {
@@ -666,7 +709,8 @@ async function fetchWordPressCandidates(portal, url) {
       const title = cleanTitle(post.title?.rendered || '', portal);
       if (title.length < 8) continue;
       const excerpt = stripHtml(post.excerpt?.rendered || '');
-      const contentLead = extractFirstValidParagraph(post.content?.rendered || '', title);
+      const wpParas = extractFullParagraphs(post.content?.rendered || '', title);
+      const contentLead = wpParas[0] || '';
       const img = upgradeImageUrl(normalizeUrl(
         post._embedded?.['wp:featuredmedia']?.[0]?.source_url || null,
         link
@@ -682,6 +726,7 @@ async function fetchWordPressCandidates(portal, url) {
         publishedAt: parsedPub ? clampIsoDate(parsedPub.toISOString()) : new Date().toISOString(),
         hasExplicitDate: Boolean(parsedPub),
         cats: (post._embedded?.['wp:term']?.[0] || []).map((t) => t?.name || '').filter(Boolean),
+        paragraphs: wpParas,
         forcedCategory: null,
       });
     }
@@ -896,16 +941,18 @@ async function main() {
   // Enrich candidates so EVERY published article in feed.json has:
   // 1) valid non-logo thumbnail image
   // 2) genuine 2-line description (NEVER title fallback / placeholder)
-  const enrichedList = await runWithConcurrency(interleaved.slice(0, 380), 12, async (c) => {
-    if (blockedUrls.has(c.url)) return null;
+  const enrichedList = await runWithConcurrency(interleaved.slice(0, 320), 16, async (c) => {
+    if (blockedUrls.has(c.url) || isPhotoGalleryTitle(c.title)) return null;
     let { title, rawImageUrl: imageUrl, snippet, publishedAt, hasExplicitDate } = c;
+    let paragraphs = Array.isArray(c.paragraphs) ? c.paragraphs.slice(0, 24) : [];
     imageUrl = upgradeImageUrl(imageUrl);
     let snippetTruncated = looksTruncatedSnippet(snippet);
-    let needDesc = !hasRealSummary(title, snippet) || snippet.includes('\uFFFD') || snippetTruncated;
+    let needDesc = !hasRealSummary(title, snippet) || isJunkParagraph(snippet) || snippet.includes('\uFFFD') || snippetTruncated;
     let needImg = isBadImageUrl(imageUrl);
+    let needBody = paragraphs.length < 2;
 
-    if (needDesc || needImg || !hasExplicitDate) {
-      const { meta, html } = await fetchHeadMeta(c.url, 9000);
+    if (needDesc || needImg || !hasExplicitDate || needBody) {
+      const { meta, html } = await fetchHeadMeta(c.url, 7500);
       if (meta) {
         if (needImg) {
           const normImg = upgradeImageUrl(normalizeUrl(meta.ogImg, c.url));
@@ -933,9 +980,13 @@ async function main() {
         }
       }
       if (html) {
-        const firstPara = extractFirstValidParagraph(html, title);
-        if (hasRealSummary(title, firstPara) && !firstPara.includes('\uFFFD')) {
-          if (!looksTruncatedSnippet(firstPara) || needDesc || !hasRealSummary(title, snippet) || snippet.includes('\uFFFD')) {
+        const fullParas = extractFullParagraphs(html, title);
+        if (fullParas.length > paragraphs.length) {
+          paragraphs = fullParas;
+        }
+        const firstPara = paragraphs[0] || '';
+        if (hasRealSummary(title, firstPara) && !isJunkParagraph(firstPara) && !firstPara.includes('\uFFFD')) {
+          if (!looksTruncatedSnippet(firstPara) || needDesc || !hasRealSummary(title, snippet) || isJunkParagraph(snippet) || snippet.includes('\uFFFD')) {
             snippet = firstPara;
             needDesc = false;
           }
@@ -951,13 +1002,15 @@ async function main() {
     imageUrl = upgradeImageUrl(imageUrl);
     if (isBadImageUrl(imageUrl)) return null;
 
+    if (isPhotoGalleryTitle(title) && paragraphs.length < 2) return null;
     const summary = makeSummary(snippet, title, 220);
-    if (!hasRealSummary(title, summary)) return null;
+    if (!hasRealSummary(title, summary) || isJunkParagraph(summary)) return null;
 
     const category = classifyCategory(title, summary, c.cats, c.url, c.forcedCategory);
     if (!isRecentEnoughForFeed(publishedAt, category)) return null;
-    const words = summary.split(/\s+/).filter(Boolean).length;
-    const readTimeMinutes = Math.max(2, Math.min(8, Math.ceil(words / 40) + 1));
+    const bodyText = paragraphs.length > 0 ? paragraphs.join(' ') : summary;
+    const words = bodyText.split(/\s+/).filter(Boolean).length;
+    const readTimeMinutes = Math.max(2, Math.min(10, Math.ceil(words / 160)));
     const ageMin = (Date.now() - new Date(publishedAt).getTime()) / 60000;
 
     return {
@@ -977,7 +1030,7 @@ async function main() {
       author: '',
       isBreaking: ageMin >= -5 && ageMin <= 120,
       readTimeMinutes,
-      paragraphs: [],
+      paragraphs,
       isOfflineSaved: false,
       savedAt: null,
       expiresAt: null,
