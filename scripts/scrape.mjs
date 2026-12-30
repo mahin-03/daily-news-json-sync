@@ -623,10 +623,14 @@ function extractFullParagraphs(html, title, maxParas = 24, maxChars = 4800) {
     'script, style, nav, header, footer, aside, form, noscript, ' +
     '[class*="also-read"], [class*="read-more"], [class*="related-news"], ' +
     '[class*="related-stories"], [class*="more-news"], [class*="advertisement"], ' +
-    '[class*="breadcrumb"], [class*="social-share"]'
+    '[class*="breadcrumb"], [class*="social-share"], ' +
+    '.DDetMoreRead, .DDetMoreReadList, .latest-content-tab-block, ' +
+    '.featured-cat-content-tab-block, .MostRead-content-tab-block, ' +
+    '.DCatLatestContent, .LatestNewsList'
   ).remove();
   const normTitle = cleanSpaces(title).toLowerCase();
   const selectors = [
+    '.DDetailsBody p',
     'article [itemprop="articleBody"] p',
     '[itemprop="articleBody"] p',
     '.story-element-text p',
