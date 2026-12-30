@@ -25,6 +25,7 @@ const CATEGORY_LABELS = {
   economy: 'Economy',
   sports: 'Sports',
   tech: 'Tech',
+  games: 'Games',
   entertainment: 'Entertainment',
   education: 'Education',
   lifestyle: 'Lifestyle',
@@ -50,7 +51,24 @@ const PORTALS = [
   { id: 'dw_bangla', nameBn: 'ডয়চে ভেলে বাংলা', nameEn: 'DW Bangla', domain: 'dw.com/bn', src: 'https://rss.dw.com/xml/rss-ben-all', color: '#0369A1', shortMark: 'DW' },
 ];
 
-const PORTAL_BY_ID = Object.fromEntries(PORTALS.map((p) => [p.id, p]));
+const GAMING_PORTALS = [
+  { id: 'eurogamer', nameBn: 'Eurogamer', nameEn: 'Eurogamer', domain: 'eurogamer.net', src: 'https://www.eurogamer.net/feed/news', color: '#0090E3', shortMark: 'EG', isGaming: true, limit: 6 },
+  { id: 'pcgamer', nameBn: 'PC Gamer', nameEn: 'PC Gamer', domain: 'pcgamer.com', src: 'https://www.pcgamer.com/rss/', color: '#DC2626', shortMark: 'PCG', isGaming: true, limit: 6 },
+  { id: 'gamespot', nameBn: 'GameSpot', nameEn: 'GameSpot', domain: 'gamespot.com', src: 'https://www.gamespot.com/feeds/news/', color: '#D97706', shortMark: 'GS', isGaming: true, limit: 6 },
+  { id: 'pocketgamer', nameBn: 'Pocket Gamer', nameEn: 'Pocket Gamer', domain: 'pocketgamer.com', src: 'https://www.pocketgamer.com/index.rss', color: '#7C3AED', shortMark: 'PG', isGaming: true, limit: 6 },
+  { id: 'pushsquare', nameBn: 'Push Square', nameEn: 'Push Square', domain: 'pushsquare.com', src: 'https://www.pushsquare.com/feeds/latest', color: '#003087', shortMark: 'PS', isGaming: true, limit: 6 },
+  { id: 'ign', nameBn: 'IGN', nameEn: 'IGN', domain: 'ign.com', src: 'https://feeds.feedburner.com/ign/games-all', color: '#BF1313', shortMark: 'IGN', isGaming: true, limit: 6 },
+  { id: 'gematsu', nameBn: 'Gematsu', nameEn: 'Gematsu', domain: 'gematsu.com', src: 'https://www.gematsu.com/feed', color: '#0D9488', shortMark: 'GM', isGaming: true, limit: 6 },
+  { id: 'kotaku', nameBn: 'Kotaku', nameEn: 'Kotaku', domain: 'kotaku.com', src: 'https://kotaku.com/rss', color: '#E11D48', shortMark: 'KT', isGaming: true, limit: 6 },
+  { id: 'vgc', nameBn: 'VGC', nameEn: 'Video Games Chronicle', domain: 'videogameschronicle.com', src: 'https://www.videogameschronicle.com/feed/', color: '#111827', shortMark: 'VGC', isGaming: true, limit: 6 },
+  { id: 'polygon', nameBn: 'Polygon', nameEn: 'Polygon', domain: 'polygon.com', src: 'https://www.polygon.com/rss/index.xml', color: '#DB2777', shortMark: 'PLG', isGaming: true, limit: 6 },
+];
+
+const EXTRA_JOB_PORTALS = [
+  { id: 'jagonews24', nameBn: 'জাগোনিউজ২৪', nameEn: 'Jagonews24', domain: 'jagonews24.com', src: 'https://www.jagonews24.com/rss/rss.xml', color: '#16A34A', shortMark: 'JN24' },
+];
+
+const PORTAL_BY_ID = Object.fromEntries([...PORTALS, ...GAMING_PORTALS, ...EXTRA_JOB_PORTALS].map((p) => [p.id, p]));
 
 const HTML_LINK_PATTERNS = {
   bdnews24: /^\/[a-z-]+\/[a-z0-9]{8,}$|^https:\/\/bangla\.bdnews24\.com\/[a-z-]+\/[a-z0-9]{8,}$/i,
@@ -69,7 +87,7 @@ const HTML_LINK_PATTERNS = {
 
 const SECTION_CONFIGS = [
   // Jobs (5) — 72h retention
-  { portalId: 'prothomalo', url: 'https://www.prothomalo.com/chakri', category: 'jobs', pattern: /\/chakri\/(?:[a-z0-9-]+\/)+[a-z0-9]{6,}$/i, limit: 12 },
+  // Prothom Alo chakri fetched via official collections/home-chakri JSON API in main()
   { portalId: 'ajkerpatrika', url: 'https://www.ajkerpatrika.com/career', category: 'jobs', pattern: null, limit: 10 },
   { portalId: 'bhorerkagoj', url: 'https://www.bhorerkagoj.net/career', category: 'jobs', pattern: null, limit: 8 },
   { portalId: 'rtvonline', url: 'https://www.rtvonline.com/jobs', category: 'jobs', pattern: null, limit: 10 },
@@ -147,7 +165,14 @@ function cleanSpaces(text) {
 function stripHtml(raw) {
   if (!raw) return '';
   const $ = cheerio.load(`<div>${String(raw)}</div>`);
-  return cleanSpaces($('div').text().replace(/\u00A0/g, ' ').replace(/&nbsp;/gi, ' '));
+  return cleanSpaces(
+    $('div')
+      .text()
+      .replace(/\u00A0/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/\s*The post\s+.+?\s+appeared first on\s+[^.]+\.?\s*$/i, '')
+      .replace(/\s*\[\u2026\]|\s*\[\.\.\.\]/g, '…')
+  );
 }
 
 function isBlockedCloudflarePath(url) {
@@ -291,6 +316,16 @@ function isJunkParagraph(p) {
     l.includes('গুগল নিউজে আমাদের ফলো') ||
     l.includes('follow us on') ||
     l.includes('subscribe to') ||
+    l.includes('sign up for our') ||
+    l.includes('sign up to our') ||
+    l.includes('get the best') && l.includes('inbox') ||
+    l.includes('if you buy something') ||
+    l.includes('we may earn a commission') ||
+    l.includes('affiliate link') ||
+    l.includes('contact the author') ||
+    l.includes('terms of use') && l.includes('privacy policy') ||
+    l.includes('view full post') ||
+    l.includes('read the full article on') ||
     l.includes('enable javascript') ||
     l.includes('email protection') ||
     l.includes('cloudflare') ||
@@ -424,7 +459,7 @@ function isRecentEnoughForFeed(iso, category = '') {
   const itemDhaka = getDhakaDateKey(d);
   if (itemDhaka === todayDhaka) return true;
   const ageHours = (Date.now() - d.getTime()) / (3600 * 1000);
-  const maxHours = (category === 'jobs' || category === 'opinion') ? 72 : 30;
+  const maxHours = category === 'jobs' ? 120 : (category === 'opinion' ? 72 : 30);
   return ageHours >= -1 && ageHours <= maxHours;
 }
 
@@ -433,9 +468,12 @@ function categoryFromUrlOrCats(url, cats = []) {
   const c = normalizeBn(cats.join(' ')).toLowerCase();
   const hasSeg = (seg) => u.includes(`/${seg}/`) || u.endsWith(`/${seg}`) || u.includes(`/${seg}-`);
 
-  if (hasSeg('chakri') || hasSeg('career') || hasSeg('jobs') || hasSeg('job') ||
-      c.includes('চাকরি') || c.includes('ক্যারিয়ার') || /\b(jobs?|career|recruitment|vacancy)\b/.test(c)) {
+  if (hasSeg('chakri') || hasSeg('jago-jobs') || hasSeg('job-circular') || hasSeg('career') || hasSeg('jobs') || hasSeg('job') ||
+      c.includes('চাকরি') || c.includes('ক্যারিয়ার') || c.includes('jago-jobs') || /\b(jobs?|career|recruitment|vacancy)\b/.test(c)) {
     return 'jobs';
+  }
+  if (/eurogamer\.net|pcgamer\.com|gamespot\.com|pocketgamer\.com|pushsquare\.com|ign\.com|gematsu\.com|kotaku\.com|videogameschronicle\.com|polygon\.com/.test(u)) {
+    return 'games';
   }
   if (hasSeg('opinion') || hasSeg('editorial') || hasSeg('column') || hasSeg('motamot') ||
       c.includes('মতামত') || c.includes('সম্পাদকীয়') || c.includes('কলাম') || c.includes('opinion') || c.includes('editorial')) {
@@ -488,7 +526,10 @@ function matchCategoryByText(rawText) {
 
   // Use Bangla word boundaries for short terms so e.g. 'স্লোগানে' / 'বাগান' never match 'গান'
   if (new RegExp(`মতামত|সম্পাদকীয়|কলাম|বিশ্লেষণ|প্রবন্ধ|\\bopinion\\b|\\beditorial\\b|\\bcolumn\\b`).test(text)) return 'opinion';
-  if (new RegExp(`চাকরি|চাকরির|নিয়োগ বিজ্ঞপ্তি|জব সার্কুলার|চাকরির খবর|কর্মসংস্থান|শূন্যপদ|পদসংখ্যা|ক্যারিয়ার|${BN_PRE}(?:নিয়োগ|ভাইভা)(?:টি|ের|ে)?${BN_POST}|\\bjobs?\\b|\\bcareer\\b|\\bhiring\\b|\\bvacancy\\b|\\brecruitment\\b|\\bjob circular\\b`).test(text)) return 'jobs';
+  const isNonJobContext = /চাকরিজীবী|চাকরিচ্যুত|চাকরিবিধি|সাময়িক\s*বরখাস্ত|বরখাস্ত|প্রত্যাহার|অপসারণ|মানবপাচার|নিয়োগে?\s*অনিয়ম|নিয়োগ\s*বাতিল|অবৈধ\s*নিয়োগ|ভুয়া\s*নিয়োগ|নিয়োগ\s*বাণিজ্য|নিয়োগ\s*দুর্নীতি|সচিব\s*নিয়োগ|ভারপ্রাপ্ত\s*সচিব|উপদেষ্টা\s*নিয়োগ|বিচারপতি\s*নিয়োগ|মহাপরিচালক\s*নিয়োগ|চেয়ারম্যান\s*নিয়োগ|অধ্যাপক\s*নিয়োগ|নিয়োগ\s*দিতে\s*দাবি|রাজনীতিতে\s*নিষেধাজ্ঞা/.test(text);
+  const isStrongJob = !isNonJobContext && new RegExp(`নিয়োগ\s*বিজ্ঞপ্তি|জব\s*সার্কুলার|চাকরির\s*খবর|চাকরির\s*সুযোগ|জব\s*ফেস্ট|শূন্যপদ|পদসংখ্যা|ক্যারিয়ার|মৌখিক\s*পরীক্ষা|লিখিত\s*পরীক্ষার\s*সময়সূচি|${BN_PRE}চাকরি(?:র|তে)?${BN_POST}|\bjob circular\b|\bjob fair\b|\bcareer\b|\bhiring\b|\bvacancy\b|\brecruitment\b`).test(text);
+  const isNiyogCircular = !isNonJobContext && new RegExp(`${BN_PRE}নিয়োগ(?:টি|ের|ে)?${BN_POST}`).test(text) && /পদে|জন|গ্রেড|বিজ্ঞপ্তি|আবেদন|বেতন|কর্মস্থল|বিসিএস|পরীক্ষা|সুযোগ/.test(text);
+  if (isStrongJob || isNiyogCircular) return 'jobs';
   if (new RegExp(`ক্রিকেট|ফুটবল|সাকিব|লিটন|মিরাজ|বিশ্বকাপ|টুর্নামেন্ট|টেস্ট ম্যাচ|ওয়ানডে|টি-টোয়েন্টি|আইপিএল|বিপিএল|ফিফটি|${BN_PRE}খেলা(?:টি|র|য়)?${BN_POST}|\\bcricket\\b|\\bfootball\\b|\\bsports\\b|\\bmatch\\b`).test(text)) return 'sports';
   if (new RegExp(`প্রযুক্তি|কৃত্রিম বুদ্ধিমত্তা|স্মার্টফোন|ইন্টারনেট|সাইবার|হ্যাকার|সফটওয়্যার|${BN_PRE}(?:এআই|অ্যাপ|অ্যাপস)${BN_POST}|\\btech\\b|\\bsoftware\\b|\\bgoogle\\b|\\bapple\\b|\\bai\\b|\\bdigital\\b|\\bcyber\\b`).test(text)) return 'tech';
   if (new RegExp(`শিক্ষা|বিশ্ববিদ্যালয়|পরীক্ষা|এসএসসি|এইচএসসি|বিসিএস|ভর্তি|মাদরাসা|মাদ্রাসা|${BN_PRE}(?:স্কুল|কলেজ)(?:ের|ে|গুলো)?${BN_POST}|\\beducation\\b|\\buniversity\\b|\\bexam\\b`).test(text)) return 'education';
@@ -517,6 +558,7 @@ function classifyCategory(title, summary, cats, url, forcedCategory) {
     }
   }
   const fromBoth = matchCategoryByText(`${title} ${summary}`);
+  if (fromBoth === 'jobs') return 'national';
   return fromBoth || 'national';
 }
 
@@ -636,6 +678,14 @@ function extractFullParagraphs(html, title, maxParas = 24, maxChars = 4800) {
     '.story-element-text p',
     '.details-text p',
     '.news-details p',
+    '#article-body p',
+    '.article_body p',
+    '.article-body p',
+    '.c-entry-content p',
+    '.entry-content p',
+    '.post-content p',
+    '.article-copy p',
+    '.text-copy p',
     'article p',
     '.content p',
     'p',
@@ -740,30 +790,47 @@ async function fetchWordPressCandidates(portal, url) {
   }
 }
 
-async function fetchRssCandidates(portal, rssUrl) {
-  const xmlText = await fetchText(rssUrl, 8000);
+async function fetchRssCandidates(portal, rssUrl, { limit = 16, forcedCategory = null, itemFilter = null } = {}) {
+  const xmlText = await fetchText(rssUrl, 8500);
   if (!xmlText || !xmlText.includes('<')) return [];
   try {
     const $ = cheerio.load(xmlText, { xmlMode: true });
     const out = [];
     const items = $('item').toArray();
-    for (const el of items.slice(0, 16)) {
+    for (const el of items) {
+      if (out.length >= limit) break;
       const $it = $(el);
       const link = normalizeUrl($it.find('link').first().text().trim(), rssUrl);
       if (!link || isMediaUrl(link)) continue;
       const title = cleanTitle($it.find('title').first().text(), portal);
       if (title.length < 8) continue;
+      if (itemFilter && !itemFilter({ title, link, $it })) continue;
       const encoded = $it.find('content\\:encoded, encoded').first().text() || '';
       const desc = $it.find('description').first().text() || '';
       const rawContent = encoded || desc;
       const snippet = stripHtml(desc || encoded);
-      const enclosure = $it.find('enclosure').attr('url');
-      const mediaThumb =
-        $it.find('media\\:thumbnail, thumbnail').attr('url') ||
-        $it.find('media\\:content, content').attr('url');
-      let img = upgradeImageUrl(normalizeUrl(enclosure || mediaThumb, link));
-      if (isBadImageUrl(img) && rawContent) {
-        const $c = cheerio.load(rawContent);
+      const paragraphs = rawContent.length > 200 ? extractFullParagraphs(rawContent, title, 12, 3200) : [];
+      const encEl = $it.find('enclosure').filter((_, e) => {
+        const type = ($(e).attr('type') || '').toLowerCase();
+        const url = $(e).attr('url') || '';
+        return Boolean(url) && (!type || type.startsWith('image/'));
+      }).first();
+      const enclosure = encEl.attr('url');
+      let mediaThumb = $it.find('media\\:thumbnail, thumbnail').first().attr('url');
+      if (!mediaThumb) {
+        $it.find('media\\:content, content').each((_, e) => {
+          if (mediaThumb) return;
+          const u = $(e).attr('url');
+          const m = ($(e).attr('medium') || '').toLowerCase();
+          const t = ($(e).attr('type') || '').toLowerCase();
+          if (u && (!m || m === 'image') && (!t || t.startsWith('image/'))) {
+            mediaThumb = u;
+          }
+        });
+      }
+      let img = upgradeImageUrl(normalizeUrl(mediaThumb || enclosure, link));
+      if (isBadImageUrl(img) && (encoded || desc)) {
+        const $c = cheerio.load(`${encoded}\n${desc}`);
         img = extractImgFromEl($c('img').first(), link);
       }
       const pubRaw =
@@ -781,16 +848,84 @@ async function fetchRssCandidates(portal, rssUrl) {
         url: link,
         rawImageUrl: isBadImageUrl(img) ? null : img,
         snippet: snippet.length >= 24 ? snippet : '',
+        paragraphs,
         publishedAt: parsedPub ? clampIsoDate(parsedPub.toISOString()) : new Date().toISOString(),
         hasExplicitDate: Boolean(parsedPub),
         cats,
-        forcedCategory: null,
+        forcedCategory,
       });
     }
     return out;
   } catch {
     return [];
   }
+}
+
+async function fetchProthomAloChakriCandidates(portal, limit = 15) {
+  const apiUrl = `https://www.prothomalo.com/api/v1/collections/home-chakri?item-type=story&limit=${limit}`;
+  const txt = await fetchText(apiUrl, 8500);
+  if (!txt) return [];
+  try {
+    const json = JSON.parse(txt);
+    const items = Array.isArray(json?.items) ? json.items : [];
+    const out = [];
+    for (const entry of items) {
+      if (out.length >= limit) break;
+      const s = entry?.type === 'story' ? entry.story : null;
+      if (!s) continue;
+      const rawUrl = s.url || (s.slug ? `https://www.prothomalo.com/${String(s.slug).replace(/^\/+/, '')}` : '');
+      const link = normalizeUrl(rawUrl, 'https://www.prothomalo.com/');
+      if (!link || isMediaUrl(link)) continue;
+      const title = cleanTitle(s.headline || '', portal);
+      if (title.length < 8) continue;
+      const heroKey = String(s['hero-image-s3-key'] || '').trim().replace(/^\/+/, '');
+      const rawImg = heroKey ? `https://media.prothomalo.com/${heroKey}?w=640` : null;
+      const paragraphs = [];
+      for (const card of (Array.isArray(s.cards) ? s.cards : [])) {
+        for (const el of (Array.isArray(card?.['story-elements']) ? card['story-elements'] : [])) {
+          if (el?.type === 'text' && el.text) {
+            const p = stripHtml(el.text);
+            if (p.length >= 30 && !isJunkParagraph(p) && p.toLowerCase() !== title.toLowerCase()) {
+              paragraphs.push(p);
+            }
+          }
+        }
+      }
+      const rawSum = stripHtml(s.summary || s.subheadline || '');
+      const snippet = rawSum.length >= 24 && !isJunkParagraph(rawSum) ? rawSum : (paragraphs[0] || '');
+      const pubMs = Number(s['published-at'] || s['first-published-at'] || 0);
+      const parsedPub = pubMs > 0 ? new Date(pubMs) : null;
+      out.push({
+        portal,
+        title,
+        url: link,
+        rawImageUrl: rawImg && !isBadImageUrl(rawImg) ? rawImg : null,
+        snippet,
+        paragraphs: paragraphs.slice(0, 24),
+        publishedAt: parsedPub && !Number.isNaN(parsedPub.getTime()) ? clampIsoDate(parsedPub.toISOString()) : new Date().toISOString(),
+        hasExplicitDate: Boolean(parsedPub && !Number.isNaN(parsedPub.getTime())),
+        cats: ['chakri', 'jobs'],
+        forcedCategory: 'jobs',
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function fetchJagonewsJobsCandidates(portal, limit = 10) {
+  return fetchRssCandidates(portal, portal.src, {
+    limit,
+    forcedCategory: 'jobs',
+    itemFilter: ({ title, link, $it }) => {
+      const cat = normalizeBn($it.find('category').text() || '').toLowerCase();
+      const text = normalizeBn(`${title} ${link} ${cat}`).toLowerCase();
+      if (link.includes('/jago-jobs/') || cat.includes('jago-jobs')) return true;
+      if (/নিয়োগে?\s*অনিয়ম|নিয়োগ\s*বাতিল|অবৈধ\s*নিয়োগ|সচিব\s*নিয়োগ|ভারপ্রাপ্ত\s*সচিব/.test(text)) return false;
+      return /নিয়োগ বিজ্ঞপ্তি|জব সার্কুলার|চাকরির সুযোগ|চাকরির খবর|শূন্যপদ/.test(text);
+    },
+  });
 }
 
 async function fetchHtmlCandidates(portal, listUrl, { patternOverride = null, forcedCategory = null, limit = 12 } = {}) {
@@ -917,6 +1052,18 @@ async function main() {
       return fetchHtmlCandidates(portal, src);
     });
   }
+  const paPortal = PORTAL_BY_ID['prothomalo'];
+  if (paPortal) {
+    tasks.push(() => fetchProthomAloChakriCandidates(paPortal, 15));
+  }
+  for (const jp of EXTRA_JOB_PORTALS) {
+    if (jp.id === 'jagonews24') {
+      tasks.push(() => fetchJagonewsJobsCandidates(jp, 10));
+    }
+  }
+  for (const gp of GAMING_PORTALS) {
+    tasks.push(() => fetchRssCandidates(gp, gp.src, { limit: gp.limit || 6, forcedCategory: 'games' }));
+  }
   for (const cfg of SECTION_CONFIGS) {
     const portal = PORTAL_BY_ID[cfg.portalId];
     if (!portal) continue;
@@ -945,7 +1092,7 @@ async function main() {
   // Enrich candidates so EVERY published article in feed.json has:
   // 1) valid non-logo thumbnail image
   // 2) genuine 2-line description (NEVER title fallback / placeholder)
-  const enrichedList = await runWithConcurrency(interleaved.slice(0, 320), 16, async (c) => {
+  const enrichedList = await runWithConcurrency(interleaved.slice(0, 420), 16, async (c) => {
     if (blockedUrls.has(c.url) || isPhotoGalleryTitle(c.title)) return null;
     let { title, rawImageUrl: imageUrl, snippet, publishedAt, hasExplicitDate } = c;
     let paragraphs = Array.isArray(c.paragraphs) ? c.paragraphs.slice(0, 24) : [];
@@ -1082,7 +1229,7 @@ async function main() {
   });
   uniqueArticles.sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime());
 
-  const finalArticles = uniqueArticles.slice(0, 260);
+  const finalArticles = uniqueArticles.slice(0, 340);
   const portalCounts = {};
   const categoryCounts = {};
   for (const a of finalArticles) {
@@ -1148,7 +1295,9 @@ async function main() {
 
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
   const missingPortals = PORTALS.map((p) => p.id).filter((id) => !portalCounts[id]);
-  console.log(`Scraped ${finalArticles.length} verified articles from ${Object.keys(portalCounts).length}/${PORTALS.length} portals in ${elapsed}s (blocked URLs: ${blockedUrls.size})`);
+  const bdPresent = PORTALS.filter((p) => portalCounts[p.id]).length;
+  const gamePresent = GAMING_PORTALS.filter((p) => portalCounts[p.id]).length;
+  console.log(`Scraped ${finalArticles.length} verified articles (${bdPresent}/${PORTALS.length} BD portals, ${gamePresent}/${GAMING_PORTALS.length} gaming sources) in ${elapsed}s (blocked URLs: ${blockedUrls.size})`);
   console.log('Portals:', JSON.stringify(portalCounts));
   if (missingPortals.length > 0) {
     console.log('Missing portals (likely datacenter IP block or timeout):', missingPortals.join(', '));
