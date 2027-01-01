@@ -809,7 +809,11 @@ async function fetchRssCandidates(portal, rssUrl, { limit = 16, forcedCategory =
       const desc = $it.find('description').first().text() || '';
       const rawContent = encoded || desc;
       const snippet = stripHtml(desc || encoded);
-      const paragraphs = rawContent.length > 200 ? extractFullParagraphs(rawContent, title, 12, 3200) : [];
+      let paragraphs = rawContent.length > 200 ? extractFullParagraphs(rawContent, title, 12, 3200) : [];
+      if (paragraphs.length < 2 && encoded && desc && desc.length > 200) {
+        const descParas = extractFullParagraphs(desc, title, 12, 3200);
+        if (descParas.length > paragraphs.length) paragraphs = descParas;
+      }
       const encEl = $it.find('enclosure').filter((_, e) => {
         const type = ($(e).attr('type') || '').toLowerCase();
         const url = $(e).attr('url') || '';
@@ -1160,6 +1164,14 @@ async function main() {
     const category = classifyCategory(title, summary, c.cats, c.url, c.forcedCategory);
     if (!isRecentEnoughForFeed(publishedAt, category)) return null;
     const bodyText = paragraphs.length > 0 ? paragraphs.join(' ') : summary;
+    // Drop teaser-only cards that have < 2 paragraphs and only a short/truncated snippet
+    // (common on gaming/blocked RSS feeds where on-device scraping also gets 403/Cloudflare).
+    if (
+      paragraphs.length < 2 &&
+      (looksTruncatedSnippet(bodyText) || looksTruncatedSnippet(summary) || bodyText.length < 150)
+    ) {
+      return null;
+    }
     const words = bodyText.split(/\s+/).filter(Boolean).length;
     const readTimeMinutes = Math.max(2, Math.min(10, Math.ceil(words / 160)));
     const ageMin = (Date.now() - new Date(publishedAt).getTime()) / 60000;
