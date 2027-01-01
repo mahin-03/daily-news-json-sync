@@ -18,6 +18,12 @@ const PREV_FEED_PATH = process.env.PREV_FEED_PATH || '/tmp/prev_feed.json';
 const TOPIC = process.env.FCM_TOPIC || 'news360x_all';
 const MAX_PER_DAY = 5;
 const MIN_COOLDOWN_MS = 90 * 60 * 1000; // 90 minutes
+const ACTIVE_START_HOUR_DHAKA = 9;  // 9:00 AM Asia/Dhaka
+const ACTIVE_END_HOUR_DHAKA = 22;   // 10:00 PM Asia/Dhaka (exclusive: stops at 22:00)
+
+function getDhakaHour(date = new Date()) {
+  return new Date(date.getTime() + 6 * 3600 * 1000).getUTCHours();
+}
 
 function getDhakaDateKey(date = new Date()) {
   return new Date(date.getTime() + 6 * 3600 * 1000).toISOString().slice(0, 10);
@@ -113,6 +119,11 @@ async function main() {
     state.sentToday = 0;
   }
 
+  const dhakaHour = getDhakaHour();
+  if (dhakaHour < ACTIVE_START_HOUR_DHAKA || dhakaHour >= ACTIVE_END_HOUR_DHAKA) {
+    console.log(`FCM skipped: quiet hours active (Dhaka hour=${dhakaHour}:00, allowed ${ACTIVE_START_HOUR_DHAKA}:00-${ACTIVE_END_HOUR_DHAKA}:00).`);
+    return;
+  }
   if (state.sentToday >= MAX_PER_DAY) {
     console.log(`FCM skipped: daily cap reached (${state.sentToday}/${MAX_PER_DAY}) for ${today}.`);
     return;
